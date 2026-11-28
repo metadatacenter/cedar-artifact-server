@@ -30,7 +30,6 @@ import org.metadatacenter.model.request.OutputFormatType;
 import org.metadatacenter.model.request.OutputFormatTypeDetector;
 import org.metadatacenter.model.trimmer.JsonLdDocument;
 import org.metadatacenter.model.validation.report.CedarValidationReport;
-import org.metadatacenter.model.validation.report.ReportUtils;
 import org.metadatacenter.model.validation.report.ValidationReport;
 import org.metadatacenter.rest.assertion.noun.CedarRequestBody;
 import org.metadatacenter.rest.context.CedarRequestContext;
@@ -133,7 +132,7 @@ public class TemplateInstancesResource extends AbstractArtifactCrudResource {
       @Parameter(description = "Accepted for wire compatibility and ignored: every write is validated.")
       @QueryParam(QP_SKIP_VALIDATION) Optional<Boolean> skipValidation,
       @Parameter(description = ArtifactApiDocs.COMPACT_ON_WRITE)
-      @QueryParam("compact") Optional<Boolean> compactParam,
+      @QueryParam(QP_COMPACT) Optional<Boolean> compactParam,
       String requestBody) throws CedarException {
     CedarRequestContext c = buildRequestContext();
     c.must(c.user()).be(LoggedIn);
@@ -155,7 +154,7 @@ public class TemplateInstancesResource extends AbstractArtifactCrudResource {
     // unchecked instance to enter the repository. It previously also left the
     // response null when true, so it neither skipped nor stored coherently.
     ValidationReport validationReport = validateArtifact(templateInstance, false);
-    ReportUtils.outputLogger(logger, validationReport, true);
+    ValidationReportLog.write(logger, validationReport);
     boolean canSave = validationReport.canSave();
     Response response;
     if (canSave) {
@@ -205,13 +204,13 @@ public class TemplateInstancesResource extends AbstractArtifactCrudResource {
       @ApiResponse(responseCode = "500", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Internal server error")
   })
   public Response findTemplateInstance(
-      @Parameter(description = "Instance identifier, as an absolute IRI.", required = true)
+      @Parameter(description = "Instance identifier, as a bare UUID or a percent-encoded absolute IRI.", required = true)
       @PathParam(PP_ID) String id,
-      @Parameter(description = "Representation to return: `jsonld` (the default), `json`, or "
-          + "`rdf-nquad`. Named explicitly, it wins over Accept negotiation.")
+      @Parameter(description = "Output representation; overrides Accept. Unknown or repeated values return 400.",
+          schema = @Schema(type = "string", allowableValues = {"jsonld", "json", "yaml", "rdf-nquad"}))
       @QueryParam(QP_FORMAT) Optional<String> format,
       @Parameter(description = ArtifactApiDocs.COMPACT_ON_READ)
-      @QueryParam("compact") Optional<Boolean> compactParam) throws CedarException {
+      @QueryParam(QP_COMPACT) Optional<Boolean> compactParam) throws CedarException {
     CedarRequestContext c = buildRequestContext();
     c.must(c.user()).be(LoggedIn);
     id = linkedDataUtil.resolveResourceId(CedarResourceType.INSTANCE, id);
@@ -221,8 +220,9 @@ public class TemplateInstancesResource extends AbstractArtifactCrudResource {
     // An explicit format names the representation, so it wins over Accept negotiation. Accept may
     // name N-Quads too, which is the representation that format=rdf-nquad selects.
     boolean negotiated = format.isEmpty();
+    boolean explicitYaml = format.filter("yaml"::equals).isPresent();
     Optional<MediaType> responseType = Optional.empty();
-    if (negotiated) {
+    if (negotiated || explicitYaml) {
       responseType = ArtifactYamlTranscoder.negotiateInstanceResponseType(httpHeaders.getAcceptableMediaTypes());
       if (ArtifactYamlTranscoder.APPLICATION_NQUADS_TYPE.equals(responseType.get())) {
         format = Optional.of(OutputFormatType.RDF_NQUAD.getValue());
@@ -251,7 +251,7 @@ public class TemplateInstancesResource extends AbstractArtifactCrudResource {
       MongoUtils.removeIdField(templateInstance);
       long revision = snapshot.revision();
       boolean compact = compactParam.isPresent() && compactParam.get();
-      if (format.isEmpty() && ArtifactYamlTranscoder.isYaml(responseType.get())) {
+      if ((format.isEmpty() || explicitYaml) && ArtifactYamlTranscoder.isYaml(responseType.get())) {
         try {
           String yaml = ArtifactYamlTranscoder.jsonToYaml(templateInstance, CedarResourceType.INSTANCE, compact);
           return Response.ok()
@@ -360,10 +360,10 @@ public class TemplateInstancesResource extends AbstractArtifactCrudResource {
       @ApiResponse(responseCode = "500", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Internal server error")
   })
   public Response updateTemplateInstance(
-      @Parameter(description = "Instance identifier, as an absolute IRI.", required = true)
+      @Parameter(description = "Instance identifier, as a bare UUID or a percent-encoded absolute IRI.", required = true)
       @PathParam(PP_ID) String id,
       @Parameter(description = ArtifactApiDocs.COMPACT_ON_WRITE)
-      @QueryParam("compact") Optional<Boolean> compactParam,
+      @QueryParam(QP_COMPACT) Optional<Boolean> compactParam,
       @Parameter(description = ArtifactApiDocs.VERBATIM)
       @QueryParam(QP_VERBATIM) Optional<Boolean> verbatimParam,
       String requestBody) throws CedarException {
@@ -433,7 +433,7 @@ public class TemplateInstancesResource extends AbstractArtifactCrudResource {
 
     {
       ValidationReport validationReport = validateArtifact(newInstance, verbatim);
-      ReportUtils.outputLogger(logger, validationReport, true);
+      ValidationReportLog.write(logger, validationReport);
       if (!validationReport.canSave()) {
         Response response = CedarResponse.badRequest()
             .header(CustomHttpConstants.HEADER_CEDAR_VALIDATION_STATUS, CedarValidationReport.IS_INVALID)
@@ -471,7 +471,7 @@ public class TemplateInstancesResource extends AbstractArtifactCrudResource {
       @ApiResponse(responseCode = "500", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Internal server error")
   })
   public Response deleteTemplateInstance(
-      @Parameter(description = "Instance identifier, as an absolute IRI.", required = true)
+      @Parameter(description = "Instance identifier, as a bare UUID or a percent-encoded absolute IRI.", required = true)
       @PathParam(PP_ID) String id) throws CedarException {
     CedarRequestContext c = buildRequestContext();
     c.must(c.user()).be(LoggedIn);

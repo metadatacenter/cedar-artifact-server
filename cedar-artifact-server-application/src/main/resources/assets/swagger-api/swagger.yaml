@@ -26,7 +26,7 @@ info:
     Artifacts are read and written as JSON or YAML, selected by the Accept and Content-Type
     headers. The compact YAML form is a lossy read-time convenience: it can be read but not stored.
   title: CEDAR Artifact Server API
-  version: 2.9.37
+  version: 2.9.38
 paths:
   /:
     get:
@@ -41,7 +41,7 @@ paths:
       summary: Describe this CEDAR service
       tags:
       - Service
-  /command/validate:
+  /artifact-validations/{resource_type}:
     post:
       description: "Validate an artifact against the CEDAR model without storing it.\
         \ The body may be JSON or YAML, selected by the Content-Type header, so a\
@@ -55,11 +55,16 @@ paths:
       parameters:
       - description: "Artifact type to validate against: `template`, `element`, `field`,\
           \ or `instance`."
-        in: query
+        in: path
         name: resource_type
         required: true
         schema:
           type: string
+          enum:
+          - template
+          - element
+          - field
+          - instance
       requestBody:
         content:
           application/json:
@@ -342,13 +347,14 @@ paths:
         \ neighbouring pages. An offset past the end answers an empty page."
       operationId: findAllTemplateElements
       parameters:
-      - description: Maximum number of artifacts to return.
+      - description: "How many artifacts to return, from 1 to 500. Defaults to 100."
         in: query
         name: limit
         schema:
           type: integer
           format: int32
-      - description: Number of artifacts to skip before the first one returned.
+      - description: How many artifacts to skip before the first one returned. Defaults
+          to 0.
         in: query
         name: offset
         schema:
@@ -615,6 +621,18 @@ paths:
         \ selected by the Accept header."
       operationId: findTemplateElement
       parameters:
+      - description: Output representation; overrides Accept. Unknown or repeated
+          values return 400. RDF N-Quads is supported for instances only; schema artifacts
+          return 406.
+        in: query
+        name: format
+        schema:
+          type: string
+          enum:
+          - jsonld
+          - json
+          - yaml
+          - rdf-nquad
       - description: "Artifact UUID on this typed route, or a percent-encoded full\
           \ IRI."
         in: path
@@ -936,13 +954,14 @@ paths:
         \ neighbouring pages. An offset past the end answers an empty page."
       operationId: findAllTemplateFields
       parameters:
-      - description: Maximum number of artifacts to return.
+      - description: "How many artifacts to return, from 1 to 500. Defaults to 100."
         in: query
         name: limit
         schema:
           type: integer
           format: int32
-      - description: Number of artifacts to skip before the first one returned.
+      - description: How many artifacts to skip before the first one returned. Defaults
+          to 0.
         in: query
         name: offset
         schema:
@@ -1209,6 +1228,18 @@ paths:
         \ by the Accept header."
       operationId: findTemplateField
       parameters:
+      - description: Output representation; overrides Accept. Unknown or repeated
+          values return 400. RDF N-Quads is supported for instances only; schema artifacts
+          return 406.
+        in: query
+        name: format
+        schema:
+          type: string
+          enum:
+          - jsonld
+          - json
+          - yaml
+          - rdf-nquad
       - description: "Artifact UUID on this typed route, or a percent-encoded full\
           \ IRI."
         in: path
@@ -1530,13 +1561,14 @@ paths:
         \ the neighbouring pages. An offset past the end answers an empty page."
       operationId: findAllTemplateInstances
       parameters:
-      - description: Maximum number of artifacts to return.
+      - description: "How many artifacts to return, from 1 to 500. Defaults to 100."
         in: query
         name: limit
         schema:
           type: integer
           format: int32
-      - description: Number of artifacts to skip before the first one returned.
+      - description: How many artifacts to skip before the first one returned. Defaults
+          to 0.
         in: query
         name: offset
         schema:
@@ -1739,7 +1771,8 @@ paths:
         required: true
         schema:
           type: string
-      - description: "Instance identifier, as an absolute IRI."
+      - description: "Instance identifier, as a bare UUID or a percent-encoded absolute\
+          \ IRI."
         in: path
         name: id
         required: true
@@ -1809,18 +1842,24 @@ paths:
         \ directly and wins over Accept negotiation."
       operationId: findTemplateInstance
       parameters:
-      - description: "Instance identifier, as an absolute IRI."
+      - description: "Instance identifier, as a bare UUID or a percent-encoded absolute\
+          \ IRI."
         in: path
         name: id
         required: true
         schema:
           type: string
-      - description: "Representation to return: `jsonld` (the default), `json`, or\
-          \ `rdf-nquad`. Named explicitly, it wins over Accept negotiation."
+      - description: Output representation; overrides Accept. Unknown or repeated
+          values return 400.
         in: query
         name: format
         schema:
           type: string
+          enum:
+          - jsonld
+          - json
+          - yaml
+          - rdf-nquad
       - description: "Return the compact YAML form. It is a lossy read-time convenience,\
           \ so it is accepted only on reads."
         in: query
@@ -1971,7 +2010,8 @@ paths:
         name: If-Match
         schema:
           type: string
-      - description: "Instance identifier, as an absolute IRI."
+      - description: "Instance identifier, as a bare UUID or a percent-encoded absolute\
+          \ IRI."
         in: path
         name: id
         required: true
@@ -2156,13 +2196,14 @@ paths:
         \ pages. An offset past the end answers an empty page."
       operationId: findAllTemplates
       parameters:
-      - description: Maximum number of artifacts to return.
+      - description: "How many artifacts to return, from 1 to 500. Defaults to 100."
         in: query
         name: limit
         schema:
           type: integer
           format: int32
-      - description: Number of artifacts to skip before the first one returned.
+      - description: How many artifacts to skip before the first one returned. Defaults
+          to 0.
         in: query
         name: offset
         schema:
@@ -2430,6 +2471,18 @@ paths:
         \ by the Accept header."
       operationId: findTemplate
       parameters:
+      - description: Output representation; overrides Accept. Unknown or repeated
+          values return 400. RDF N-Quads is supported for instances only; schema artifacts
+          return 406.
+        in: query
+        name: format
+        schema:
+          type: string
+          enum:
+          - jsonld
+          - json
+          - yaml
+          - rdf-nquad
       - description: "Artifact UUID on this typed route, or a percent-encoded full\
           \ IRI."
         in: path
@@ -3347,7 +3400,7 @@ components:
       - warnings
     ValidationTarget:
       description: |
-        What POST /command/validate accepts as JSON: an artifact, or an instance together with the
+        What POST /artifact-validations/{resource_type} accepts as JSON: an artifact, or an instance together with the
         template to validate it against. The composite form is a JSON convenience rather than an
         artifact, so it has no YAML equivalent.
       oneOf:

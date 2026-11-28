@@ -16,7 +16,6 @@ import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.request.OutputFormatType;
 import org.metadatacenter.model.CreateOrUpdate;
 import org.metadatacenter.model.validation.report.CedarValidationReport;
-import org.metadatacenter.model.validation.report.ReportUtils;
 import org.metadatacenter.model.validation.report.ValidationReport;
 import org.metadatacenter.rest.assertion.noun.CedarRequestBody;
 import org.metadatacenter.rest.context.CedarRequestContext;
@@ -132,7 +131,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
     // without it is one nothing has ever checked against the model it claims to follow.
     {
       ValidationReport validationReport = validateArtifact(artifact, false);
-      ReportUtils.outputLogger(logger, validationReport, true);
+      ValidationReportLog.write(logger, validationReport);
       boolean canSave = validationReport.canSave();
       if (canSave) {
         enforceChildArtifactTypes(artifact, resourceType, notCreatedKey);
@@ -205,7 +204,8 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
     id = linkedDataUtil.resolveResourceId(artifactType, id);
     c.must(id).be(ValidUrl);
 
-    Optional<MediaType> responseType = negotiatedArtifactResponseType();
+    String format = uriInfo.getQueryParameters().getFirst("format");
+    Optional<MediaType> responseType = ArtifactYamlTranscoder.negotiateResponseType(httpHeaders.getAcceptableMediaTypes());
 
     ArtifactWithRevision<JsonNode> snapshot;
     try {
@@ -229,7 +229,11 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
       MongoUtils.removeIdField(artifact);
       long revision = snapshot.revision();
       boolean compact = compactParam.isPresent() && compactParam.get();
-      if (!ArtifactYamlTranscoder.isJson(responseType.get())) {
+      if ("json".equals(format)) {
+        return Response.ok(new org.metadatacenter.model.trimmer.JsonLdDocument(artifact).asJson(), MediaType.APPLICATION_JSON)
+            .header(HttpHeaders.ETAG, etag(revision, OutputFormatType.JSON)).build();
+      }
+      if (ArtifactYamlTranscoder.isYaml(responseType.get())) {
         try {
           String yaml = ArtifactYamlTranscoder.jsonToYaml(artifact, resourceType, compact);
           return Response.ok()
@@ -261,7 +265,8 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
 
     PagedQuery pagedQuery = new PagedQuery(cedarConfig.getArtifactRESTAPI().getPagination())
         .limit(limitParam)
-        .offset(offsetParam);
+        .offset(offsetParam)
+        .queryParameters(uriInfo.getQueryParameters());
     pagedQuery.validate();
 
     Integer limit = pagedQuery.getLimit();
@@ -406,7 +411,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
   /** The PUT's first validation, of the document as received and assigned; null when it is valid. */
   private Response refuseInvalidReplacement(JsonNode newArtifact, boolean verbatim) throws CedarException {
     ValidationReport validationReport = validateArtifact(newArtifact, verbatim);
-    ReportUtils.outputLogger(logger, validationReport, true);
+    ValidationReportLog.write(logger, validationReport);
     if (validationReport.canSave()) {
       return null;
     }
@@ -903,7 +908,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
    */
   private Response refuseInvalidNormalizedArtifact(JsonNode artifact) throws CedarException {
     ValidationReport validationReport = validateArtifact(artifact, false);
-    ReportUtils.outputLogger(logger, validationReport, true);
+    ValidationReportLog.write(logger, validationReport);
     if (validationReport.canSave()) {
       return null;
     }

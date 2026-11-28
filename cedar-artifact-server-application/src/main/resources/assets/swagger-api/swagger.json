@@ -3,7 +3,7 @@
   "info" : {
     "description" : "Better Metadata - Better Science\n\nFolders and artifacts use type-qualified selectors: `folders/<uuid>`, `templates/<uuid>`,\n`template-elements/<uuid>`, `template-fields/<uuid>`, or `template-instances/<uuid>`.\nTyped routes include the type once, for example `/templates/<uuid>`. Query parameters and\ncommand-body selectors retain the type, including folder parameters. Percent-encoded full\nIRIs remain accepted for compatibility. Stored document identities and references remain\nfull IRIs; legacy repository hosts must remain absolute until their data is migrated.\n\nInternal service: business routes require both X-CEDAR-Artifact-Service-Key and the\nend-user Authorization header. Public callers use resource; a user API key alone is insufficient.\n\nThe artifact server stores templates, template elements, template fields, and template\ninstances, and validates every one of them against the CEDAR model before storing it.\n\nArtifacts use strong ETags for optimistic concurrency. Read the artifact and send the returned\nETag in `If-Match` when replacing or deleting it. A missing required precondition returns 428;\na stale or malformed validator returns 412. `If-Match: *` accepts whichever revision currently\nexists and therefore deliberately gives up lost-update protection. Representation suffixes such\nas `\"7-yaml\"` and `\"7-yaml-compact-v2\"` identify different bytes of the same stored revision and\nare valid write preconditions.\n\nArtifacts are read and written as JSON or YAML, selected by the Accept and Content-Type\nheaders. The compact YAML form is a lossy read-time convenience: it can be read but not stored.\n",
     "title" : "CEDAR Artifact Server API",
-    "version" : "2.9.37"
+    "version" : "2.9.38"
   },
   "paths" : {
     "/" : {
@@ -25,17 +25,18 @@
         "tags" : [ "Service" ]
       }
     },
-    "/command/validate" : {
+    "/artifact-validations/{resource_type}" : {
       "post" : {
         "description" : "Validate an artifact against the CEDAR model without storing it. The body may be JSON or YAML, selected by the Content-Type header, so a client that authors in YAML can ask whether its work is valid before sending it. An instance may instead be validated against a template supplied alongside it, as `{\"schema\": …, \"instance\": …}`; that composite is a JSON convenience rather than an artifact, so it has no YAML form and a YAML body is read as the artifact itself. The report is returned with 200 whether or not the artifact is valid: an invalid artifact is an answer, not a failed request.",
         "operationId" : "validateResource",
         "parameters" : [ {
           "description" : "Artifact type to validate against: `template`, `element`, `field`, or `instance`.",
-          "in" : "query",
+          "in" : "path",
           "name" : "resource_type",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "enum" : [ "template", "element", "field", "instance" ]
           }
         } ],
         "requestBody" : {
@@ -471,7 +472,7 @@
         "description" : "List template elements, one page at a time. The body carries the page's artifacts beside the size of the whole collection and links to the neighbouring pages. An offset past the end answers an empty page.",
         "operationId" : "findAllTemplateElements",
         "parameters" : [ {
-          "description" : "Maximum number of artifacts to return.",
+          "description" : "How many artifacts to return, from 1 to 500. Defaults to 100.",
           "in" : "query",
           "name" : "limit",
           "schema" : {
@@ -479,7 +480,7 @@
             "format" : "int32"
           }
         }, {
-          "description" : "Number of artifacts to skip before the first one returned.",
+          "description" : "How many artifacts to skip before the first one returned. Defaults to 0.",
           "in" : "query",
           "name" : "offset",
           "schema" : {
@@ -852,6 +853,14 @@
         "description" : "Get a template element by identifier. Served as JSON or YAML, selected by the Accept header.",
         "operationId" : "findTemplateElement",
         "parameters" : [ {
+          "description" : "Output representation; overrides Accept. Unknown or repeated values return 400. RDF N-Quads is supported for instances only; schema artifacts return 406.",
+          "in" : "query",
+          "name" : "format",
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "jsonld", "json", "yaml", "rdf-nquad" ]
+          }
+        }, {
           "description" : "Artifact UUID on this typed route, or a percent-encoded full IRI.",
           "in" : "path",
           "name" : "id",
@@ -1306,7 +1315,7 @@
         "description" : "List template fields, one page at a time. The body carries the page's artifacts beside the size of the whole collection and links to the neighbouring pages. An offset past the end answers an empty page.",
         "operationId" : "findAllTemplateFields",
         "parameters" : [ {
-          "description" : "Maximum number of artifacts to return.",
+          "description" : "How many artifacts to return, from 1 to 500. Defaults to 100.",
           "in" : "query",
           "name" : "limit",
           "schema" : {
@@ -1314,7 +1323,7 @@
             "format" : "int32"
           }
         }, {
-          "description" : "Number of artifacts to skip before the first one returned.",
+          "description" : "How many artifacts to skip before the first one returned. Defaults to 0.",
           "in" : "query",
           "name" : "offset",
           "schema" : {
@@ -1687,6 +1696,14 @@
         "description" : "Get a template field by identifier. Served as JSON or YAML, selected by the Accept header.",
         "operationId" : "findTemplateField",
         "parameters" : [ {
+          "description" : "Output representation; overrides Accept. Unknown or repeated values return 400. RDF N-Quads is supported for instances only; schema artifacts return 406.",
+          "in" : "query",
+          "name" : "format",
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "jsonld", "json", "yaml", "rdf-nquad" ]
+          }
+        }, {
           "description" : "Artifact UUID on this typed route, or a percent-encoded full IRI.",
           "in" : "path",
           "name" : "id",
@@ -2141,7 +2158,7 @@
         "description" : "List template instances, one page at a time. The body carries the page's artifacts beside the size of the whole collection and links to the neighbouring pages. An offset past the end answers an empty page.",
         "operationId" : "findAllTemplateInstances",
         "parameters" : [ {
-          "description" : "Maximum number of artifacts to return.",
+          "description" : "How many artifacts to return, from 1 to 500. Defaults to 100.",
           "in" : "query",
           "name" : "limit",
           "schema" : {
@@ -2149,7 +2166,7 @@
             "format" : "int32"
           }
         }, {
-          "description" : "Number of artifacts to skip before the first one returned.",
+          "description" : "How many artifacts to skip before the first one returned. Defaults to 0.",
           "in" : "query",
           "name" : "offset",
           "schema" : {
@@ -2435,7 +2452,7 @@
             "type" : "string"
           }
         }, {
-          "description" : "Instance identifier, as an absolute IRI.",
+          "description" : "Instance identifier, as a bare UUID or a percent-encoded absolute IRI.",
           "in" : "path",
           "name" : "id",
           "required" : true,
@@ -2529,7 +2546,7 @@
         "description" : "Get a template instance by identifier. Served as JSON or YAML, selected by the Accept header. An explicit `format` names the representation directly and wins over Accept negotiation.",
         "operationId" : "findTemplateInstance",
         "parameters" : [ {
-          "description" : "Instance identifier, as an absolute IRI.",
+          "description" : "Instance identifier, as a bare UUID or a percent-encoded absolute IRI.",
           "in" : "path",
           "name" : "id",
           "required" : true,
@@ -2537,11 +2554,12 @@
             "type" : "string"
           }
         }, {
-          "description" : "Representation to return: `jsonld` (the default), `json`, or `rdf-nquad`. Named explicitly, it wins over Accept negotiation.",
+          "description" : "Output representation; overrides Accept. Unknown or repeated values return 400.",
           "in" : "query",
           "name" : "format",
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "enum" : [ "jsonld", "json", "yaml", "rdf-nquad" ]
           }
         }, {
           "description" : "Return the compact YAML form. It is a lossy read-time convenience, so it is accepted only on reads.",
@@ -2762,7 +2780,7 @@
             "type" : "string"
           }
         }, {
-          "description" : "Instance identifier, as an absolute IRI.",
+          "description" : "Instance identifier, as a bare UUID or a percent-encoded absolute IRI.",
           "in" : "path",
           "name" : "id",
           "required" : true,
@@ -3025,7 +3043,7 @@
         "description" : "List templates, one page at a time. The body carries the page's artifacts beside the size of the whole collection and links to the neighbouring pages. An offset past the end answers an empty page.",
         "operationId" : "findAllTemplates",
         "parameters" : [ {
-          "description" : "Maximum number of artifacts to return.",
+          "description" : "How many artifacts to return, from 1 to 500. Defaults to 100.",
           "in" : "query",
           "name" : "limit",
           "schema" : {
@@ -3033,7 +3051,7 @@
             "format" : "int32"
           }
         }, {
-          "description" : "Number of artifacts to skip before the first one returned.",
+          "description" : "How many artifacts to skip before the first one returned. Defaults to 0.",
           "in" : "query",
           "name" : "offset",
           "schema" : {
@@ -3406,6 +3424,14 @@
         "description" : "Get a template by identifier. Served as JSON or YAML, selected by the Accept header.",
         "operationId" : "findTemplate",
         "parameters" : [ {
+          "description" : "Output representation; overrides Accept. Unknown or repeated values return 400. RDF N-Quads is supported for instances only; schema artifacts return 406.",
+          "in" : "query",
+          "name" : "format",
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "jsonld", "json", "yaml", "rdf-nquad" ]
+          }
+        }, {
           "description" : "Artifact UUID on this typed route, or a percent-encoded full IRI.",
           "in" : "path",
           "name" : "id",
@@ -4372,7 +4398,7 @@
         "required" : [ "canSave", "errors", "findings", "isValid", "validates", "warnings" ]
       },
       "ValidationTarget" : {
-        "description" : "What POST /command/validate accepts as JSON: an artifact, or an instance together with the\ntemplate to validate it against. The composite form is a JSON convenience rather than an\nartifact, so it has no YAML equivalent.\n",
+        "description" : "What POST /artifact-validations/{resource_type} accepts as JSON: an artifact, or an instance together with the\ntemplate to validate it against. The composite form is a JSON convenience rather than an\nartifact, so it has no YAML equivalent.\n",
         "oneOf" : [ {
           "$ref" : "#/components/schemas/ArtifactDocument"
         }, {
