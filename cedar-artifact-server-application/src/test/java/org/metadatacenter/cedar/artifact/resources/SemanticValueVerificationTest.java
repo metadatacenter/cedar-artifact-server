@@ -70,8 +70,9 @@ class SemanticValueVerificationTest {
       assertEquals("Bearer example", request.headers().firstValue("Authorization").orElseThrow());
       assertEquals("POST", request.method());
       var posted = MAPPER.readTree(body(request));
-      assertEquals("https://example.org/term", posted.path("iri").asText());
+      assertEquals("https://example.org/term", posted.path("termIri").asText());
       assertEquals(field.path("_valueConstraints"), posted.path("valueConstraints"));
+      assertEquals(2, posted.size(), "Only the canonical identifier and constraints are sent");
       assertFalse(posted.has("inputText"), "Labels are not evidence of membership");
       return response("failed", "https://example.org/term");
     });

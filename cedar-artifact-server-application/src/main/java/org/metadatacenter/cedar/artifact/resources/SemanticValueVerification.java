@@ -89,9 +89,9 @@ final class SemanticValueVerification {
   }
 
   private void verify(JsonNode field, String iri, String path, CedarValidationReport report) {
-    ObjectNode body = JsonMapper.MAPPER.createObjectNode().put("iri", iri);
-    String endpoint;
     boolean controlled = FieldValuePolicy.isControlled(field);
+    ObjectNode body = JsonMapper.MAPPER.createObjectNode().put(controlled ? "termIri" : "iri", iri);
+    String endpoint;
     if (controlled) {
       endpoint = endpoint(terminologyBase, "bioportal/validate-term");
       body.set("valueConstraints", field.path("_valueConstraints"));
@@ -138,7 +138,7 @@ final class SemanticValueVerification {
       JsonNode answer = JsonMapper.MAPPER.readTree(response.body());
       if (!answer.path("code").isTextual() || !answer.path("message").isTextual()
           || !ValidationPolicy.acceptsSemanticResult(controlled, answer.path("status").asText(), answer.path("code").asText())
-          || !body.path("iri").equals(answer.path("iri")))
+          || !body.path(controlled ? "termIri" : "iri").equals(answer.path("iri")))
         return unavailable(endpoint, "its answer was not a verdict on the identifier it was asked about");
       return answer;
     } catch (InterruptedException interrupted) {
