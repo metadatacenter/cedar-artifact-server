@@ -88,4 +88,43 @@ class VersionPredecessorTest extends AbstractRestTest {
       assertEquals(404,response.getStatus());
     }
   }
+
+  /**
+   * Every schema kind takes the projection, and the ETag it answers with is the revision it stored, so a
+   * client can make its next conditional write with it.
+   */
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.EnumSource(value = CedarResourceType.class, names = {"TEMPLATE", "ELEMENT", "FIELD"})
+  void aProjectionAnswersWithTheRevisionItStored(CedarResourceType type) throws Exception {
+    String yaml = switch (type) {
+      case TEMPLATE -> "type: template\nname: Projected template\n";
+      case ELEMENT -> "type: element\nname: Projected element\n";
+      default -> "type: text-field\nname: Projected field\n";
+    };
+    String route = TestUtil.getResourceUrlRoute(baseTestUrl, type);
+    String id, etag;
+    try (var response=testClient.target(route).request().header("Authorization",authHeaderTestUser1)
+        .post(Entity.entity(yaml,"application/yaml"))) {
+      String body=response.readEntity(String.class);
+      assertEquals(201,response.getStatus(),body);
+      id=JsonMapper.STRICT_MAPPER.readTree(body).path("@id").asText();
+      etag=response.getHeaderString("ETag");
+      createdResources.put(id,type);
+    }
+    String url=getUrlWithId(baseTestUrl,type,id);
+    String admin="apiKey "+TestUtil.getCedarConfig().getAdminUserConfig().getApiKey();
+    String projected;
+    try (var response=testClient.target(url+"/version-predecessor").request()
+        .header("Authorization",admin).header("If-Match",etag)
+        .put(Entity.json("{\"previousVersion\":\"https://example.org/predecessor\"}"))) {
+      assertEquals(200,response.getStatus(),response.readEntity(String.class));
+      projected=response.getHeaderString("ETag");
+    }
+    try (var response=testClient.target(url).request().header("Authorization",authHeaderTestUser1).get()) {
+      var stored=JsonMapper.STRICT_MAPPER.readTree(response.readEntity(String.class));
+      assertEquals("https://example.org/predecessor",stored.path("pav:previousVersion").asText());
+      assertEquals(response.getHeaderString("ETag"),projected,"the projection named a revision other than the one it stored");
+    }
+    assertNotEquals(etag,projected);
+  }
 }
