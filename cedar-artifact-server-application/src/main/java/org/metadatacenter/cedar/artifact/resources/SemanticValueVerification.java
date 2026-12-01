@@ -161,9 +161,13 @@ final class SemanticValueVerification {
         + " of this write: " + unavailableValues.entrySet().stream()
             .map(e -> e.getValue() + " because " + e.getKey()).collect(Collectors.joining("; ")));
   }
-  /** Logs {@link #unavailableSummary()} once, after a write's checks. */
+  /**
+   * Logs {@link #unavailableSummary()} after one validation's checks, then starts the count again. A
+   * write that validates twice shares one instance, so each validation logs only its own values.
+   */
   void logUnavailable() {
     unavailableSummary().ifPresent(log::warn);
+    unavailableValues.clear();
   }
   private static JsonNode unavailable(String endpoint, String reason) {
     return JsonMapper.MAPPER.createObjectNode().put("status", "unavailable").put("code", "semanticUnavailable")

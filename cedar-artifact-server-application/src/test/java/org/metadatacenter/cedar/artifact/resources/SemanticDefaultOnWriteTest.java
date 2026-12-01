@@ -36,7 +36,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * A schema artifact's controlled-term default is checked against the terminology server before the
  * artifact is stored. A default the terminology server says is outside the field's constraint is refused,
  * and nothing is stored; one it accepts is stored. Templates, elements and fields are each validated by a
- * method of their own, so each kind is written.
+ * method of their own, so each kind is written. A write asks the terminology server about each default
+ * once, although a template or an element is validated twice.
  */
 @Tag("integration")
 public class SemanticDefaultOnWriteTest {
@@ -153,10 +154,9 @@ public class SemanticDefaultOnWriteTest {
       body = response.readEntity(String.class);
     }
 
-    // A template or an element is validated again after its children are given identifiers, and the second
-    // validation checks the default again, so the count of checks is not asserted.
-    assertTrue(!CHECKED.isEmpty() && CHECKED.stream().allMatch(DEFAULT_TERM::equals),
-        "the default was not checked: " + CHECKED + " " + body);
+    // A template or an element is validated again after its children are given identifiers. The second
+    // validation reuses the answer the first received, so the write asks about its one default once.
+    assertEquals(List.of(DEFAULT_TERM), CHECKED, "the default was not checked exactly once: " + body);
     if (answered.equals("passed")) {
       assertEquals(201, status, body);
       assertEquals(before + 1, count(kind));
