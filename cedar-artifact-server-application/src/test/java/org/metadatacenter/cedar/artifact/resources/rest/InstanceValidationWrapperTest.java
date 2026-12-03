@@ -19,8 +19,7 @@ class InstanceValidationWrapperTest extends AbstractRestTest {
   @ValueSource(strings = {"instance", "schema", "instance,schema"})
   void legalFieldNamesDoNotBecomeRequestWrappers(String names) throws Exception {
     List<String> fields = List.of(names.split(","));
-    // The existing meta-schema excludes declared child keys beginning with schema. An attribute-value
-    // field can legally carry the ordinary top-level key schema without changing that model rule.
+    // Attribute-value fields can also carry the ordinary top-level key schema.
     StringBuilder templateYaml = new StringBuilder("type: template\nname: Wrapper parity\nchildren:\n");
     for (String field : fields) {
       if (field.equals("schema")) templateYaml.append("  - key: Extra\n    type: attribute-value-field\n    name: Extra\n");
@@ -58,6 +57,30 @@ class InstanceValidationWrapperTest extends AbstractRestTest {
     try (Response response = validate(missingReference)) {
       assertEquals(400, response.getStatus());
       assertTrue(response.readEntity(String.class).contains("schema:isBasedOn"));
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"schema", "instance,schema", "schemaValue,pavilion,rdfsValue"})
+  void declaredPrefixNamedFieldsCanBeStoredAndValidatedInBothForms(String names) throws Exception {
+    List<String> fields = List.of(names.split(","));
+    StringBuilder yaml = new StringBuilder("type: template\nname: Declared field names\nchildren:\n");
+    for (String field : fields) {
+      yaml.append("  - key: ").append(field).append("\n    type: text-field\n    name: ").append(field).append("\n");
+    }
+    JsonNode template = create(CedarResourceType.TEMPLATE, yaml.toString());
+    StringBuilder answers = new StringBuilder("type: instance\nname: Declared answers\nisBasedOn: ")
+        .append(template.path("@id").asText()).append("\nchildren:\n");
+    for (String field : fields) answers.append("  ").append(field).append(":\n    value: answer\n");
+    ObjectNode instance = (ObjectNode) create(CedarResourceType.INSTANCE, answers.toString());
+    for (String field : fields) assertEquals("answer", instance.path(field).path("@value").asText());
+    assertParity(template, instance, true);
+    ObjectNode invalid = instance.deepCopy();
+    ((ObjectNode) invalid.path(fields.get(0))).set("@value", JsonMapper.STRICT_MAPPER.createObjectNode().put("bad", true));
+    assertParity(template, invalid, false);
+    if (fields.contains("schema")) {
+      assertEquals("http://schema.org/", instance.path("@context").path("schema").asText());
+      assertEquals("http://schema.org/", template.at("/properties/@context/properties/schema/enum/0").asText());
     }
   }
 
