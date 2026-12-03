@@ -302,14 +302,6 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
   protected Response updateArtifact(String id, CedarPermission createPermission, CedarPermission updatePermission,
                                     CedarResourceType resourceType,
                                     CedarErrorKey notUpdatedKey, CedarErrorKey notCreatedKey, String requestBody,
-                                    Optional<Boolean> compactParam) throws CedarException {
-    return updateArtifact(id, createPermission, updatePermission, resourceType, notUpdatedKey, notCreatedKey, requestBody,
-        compactParam, Optional.empty());
-  }
-
-  protected Response updateArtifact(String id, CedarPermission createPermission, CedarPermission updatePermission,
-                                    CedarResourceType resourceType,
-                                    CedarErrorKey notUpdatedKey, CedarErrorKey notCreatedKey, String requestBody,
                                     Optional<Boolean> compactParam, Optional<Boolean> verbatimParam)
       throws CedarException {
     return updateArtifact(id, createPermission, updatePermission, resourceType, notUpdatedKey, notCreatedKey,

@@ -22,6 +22,6 @@ export JAVA_HOME=$(/usr/libexec/java_home -v 17)
 ./mvnw test
 ```
 
-Use `cedar-development/ops/cedar-services.sh` to start, stop, and inspect the service as part of the
+Use `cedar-development/ops/runtime/cedar-services.sh` to start, stop, and inspect the service as part of the
 native stack. The canonical setup, build, test, and runtime instructions are in the
 [CEDAR backend runbook](https://github.com/metadatacenter/cedar-development/blob/develop/ops/BACKEND-RUNBOOK.md).

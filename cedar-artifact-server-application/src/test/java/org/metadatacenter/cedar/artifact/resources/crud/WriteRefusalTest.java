@@ -15,15 +15,19 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.metadatacenter.cedar.artifact.resources.utils.TestUtil;
 import org.metadatacenter.constant.LinkedData;
 import org.metadatacenter.error.CedarErrorKey;
+import org.metadatacenter.id.CedarUserId;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.server.security.model.auth.CedarPermission;
+import org.metadatacenter.server.security.model.user.CedarUser;
 import org.metadatacenter.util.json.JsonMapper;
 import org.metadatacenter.util.mongo.MongoUtils;
+import org.metadatacenter.util.test.InMemoryUserService;
 import org.metadatacenter.util.test.TestAuthUtil;
 
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
@@ -38,6 +42,10 @@ import static org.metadatacenter.model.ModelNodeNames.SCHEMA_IS_BASED_ON;
  * child identifier that is not an absolute IRI, which an ordinary write would mint over. An ordinary write
  * normalizes what it is sent before storing it, and is refused when the normalized document is invalid
  * even though the request was not. The inclusion route replaces a template and never creates one.
+ *
+ * <p>An ordinary update is refused when its body names another artifact, is empty or asks for the compact
+ * form, and an update or a deletion is refused to a user without its permission or at an identifier that is
+ * not a URL. The instance resource makes each of these checks with its own copy of the code.
  */
 public class WriteRefusalTest extends AbstractResourceCrudTest {
 
@@ -427,5 +435,243 @@ public class WriteRefusalTest extends AbstractResourceCrudTest {
     Assertions.assertEquals(CedarErrorKey.ARTIFACT_HAS_MOVED_ON.getValue(), written.errorKey(),
         written.body().toString());
     Assertions.assertNull(stored(CedarResourceType.TEMPLATE, id), "an inclusion update created a template");
+  }
+
+  // Ordinary updates and deletions, which the instance resource checks with its own copy of each refusal
+
+  private static CedarErrorKey notUpdatedKey(CedarResourceType type) {
+    return switch (type) {
+      case TEMPLATE -> CedarErrorKey.TEMPLATE_NOT_UPDATED;
+      case ELEMENT -> CedarErrorKey.TEMPLATE_ELEMENT_NOT_UPDATED;
+      case FIELD -> CedarErrorKey.TEMPLATE_FIELD_NOT_UPDATED;
+      case INSTANCE -> CedarErrorKey.TEMPLATE_INSTANCE_NOT_UPDATED;
+      default -> throw new IllegalArgumentException(type.toString());
+    };
+  }
+
+  private static CedarPermission readPermission(CedarResourceType type) {
+    return switch (type) {
+      case TEMPLATE -> CedarPermission.TEMPLATE_READ;
+      case ELEMENT -> CedarPermission.TEMPLATE_ELEMENT_READ;
+      case FIELD -> CedarPermission.TEMPLATE_FIELD_READ;
+      case INSTANCE -> CedarPermission.TEMPLATE_INSTANCE_READ;
+      default -> throw new IllegalArgumentException(type.toString());
+    };
+  }
+
+  private Invocation.Builder ordinary(String url, String authorization, String ifMatch) {
+    Invocation.Builder request = testClient.target(url).property(ClientProperties.READ_TIMEOUT, 15000)
+        .request("application/json").header("Authorization", authorization);
+    return ifMatch == null ? request : request.header("If-Match", ifMatch);
+  }
+
+  private Reply ordinaryPut(CedarResourceType type, String id, String body) throws IOException {
+    return reply(ordinary(url(type, id), authHeader, currentEtag(url(type, id), authHeader))
+        .put(Entity.json(body)));
+  }
+
+  /**
+   * Runs a request as the second test user holding only the permissions named, and gives the user back the
+   * permissions it had. The user service hands out copies, so the change is made through it.
+   */
+  private Reply asUserWith(List<CedarPermission> permissions, java.util.function.Function<String, Response> request)
+      throws IOException {
+    InMemoryUserService users = TestAuthUtil.getInMemoryUserService(TestUtil.getCedarConfig());
+    CedarUserId userId = CedarUserId.build(TestAuthUtil.getTestUser2(TestUtil.getCedarConfig()).getId());
+    CedarUser user = users.findUser(userId);
+    List<String> original = List.copyOf(user.getPermissions());
+    users.replaceRolesAndPermissions(userId, user.getRoles(),
+        permissions.stream().map(CedarPermission::getPermissionName).toList());
+    try {
+      return reply(request.apply(TestAuthUtil.getTestUser2AuthHeader(TestUtil.getCedarConfig())));
+    } finally {
+      users.replaceRolesAndPermissions(userId, user.getRoles(), original);
+    }
+  }
+
+  /** Every kind refuses an update whose body names another artifact than its path does. */
+  @ParameterizedTest
+  @EnumSource(value = CedarResourceType.class, names = {"TEMPLATE", "ELEMENT", "FIELD", "INSTANCE"})
+  public void anUpdateWhoseBodyNamesAnotherArtifactIsRefused(CedarResourceType type) throws Exception {
+    String id = create(type).get(LinkedData.ID).asText();
+    JsonNode before = stored(type, id);
+    String other = linkedDataUtil.buildNewLinkedDataId(type);
+    ObjectNode submitted = ((ObjectNode) before.deepCopy()).put(LinkedData.ID, other);
+
+    Reply written = ordinaryPut(type, id, submitted.toString());
+
+    Assertions.assertEquals(400, written.status(), written.body().toString());
+    Assertions.assertEquals(notUpdatedKey(type).getValue(), written.errorKey(), written.body().toString());
+    Assertions.assertEquals(other, written.body().path("parameters").path("idInBody").asText(),
+        written.body().toString());
+    Assertions.assertEquals(before, stored(type, id), "a refused update moved what was stored");
+    Assertions.assertNull(stored(type, other), "a refused update stored the artifact its body names");
+  }
+
+  /** Every kind refuses an update with an empty body. */
+  @ParameterizedTest
+  @EnumSource(value = CedarResourceType.class, names = {"TEMPLATE", "ELEMENT", "FIELD", "INSTANCE"})
+  public void anUpdateWithAnEmptyBodyIsRefused(CedarResourceType type) throws Exception {
+    String id = create(type).get(LinkedData.ID).asText();
+    JsonNode before = stored(type, id);
+
+    Reply written = ordinaryPut(type, id, "");
+
+    Assertions.assertEquals(400, written.status(), written.body().toString());
+    Assertions.assertEquals(before, stored(type, id), "a refused update moved what was stored");
+  }
+
+  /** The compact form is a way to read an artifact, so every kind refuses a write that asks for it. */
+  @ParameterizedTest
+  @EnumSource(value = CedarResourceType.class, names = {"TEMPLATE", "ELEMENT", "FIELD", "INSTANCE"})
+  public void anUpdateAskingForTheCompactFormIsRefused(CedarResourceType type) throws Exception {
+    ObjectNode created = create(type);
+    String id = created.get(LinkedData.ID).asText();
+    JsonNode before = stored(type, id);
+    ObjectNode submitted = ((ObjectNode) before.deepCopy()).put("schema:name", "Renamed through the compact form");
+
+    Reply written = reply(testClient.target(url(type, id)).queryParam("compact", true)
+        .property(ClientProperties.READ_TIMEOUT, 15000).request("application/json")
+        .header("Authorization", authHeader).header("If-Match", currentEtag(url(type, id), authHeader))
+        .put(Entity.json(submitted.toString())));
+
+    Assertions.assertEquals(400, written.status(), written.body().toString());
+    Assertions.assertEquals(before, stored(type, id), "a refused update moved what was stored");
+  }
+
+  /** Every kind refuses an update by a user who may create the kind but not update it. */
+  @ParameterizedTest
+  @EnumSource(value = CedarResourceType.class, names = {"TEMPLATE", "ELEMENT", "FIELD", "INSTANCE"})
+  public void anUpdateWithoutTheUpdatePermissionIsRefused(CedarResourceType type) throws Exception {
+    String id = create(type).get(LinkedData.ID).asText();
+    JsonNode before = stored(type, id);
+    ObjectNode submitted = ((ObjectNode) before.deepCopy()).put("schema:name", "Renamed without permission");
+    String etag = currentEtag(url(type, id), authHeader);
+
+    Reply written = asUserWith(List.of(CedarPermission.LOGGED_IN, CedarPermission.getCreateForArtifactType(type),
+            readPermission(type)),
+        authorization -> ordinary(url(type, id), authorization, etag).put(Entity.json(submitted.toString())));
+
+    Assertions.assertEquals(403, written.status(), written.body().toString());
+    Assertions.assertEquals(CedarErrorKey.PERMISSION_MISSING.getValue(), written.errorKey(), written.body().toString());
+    Assertions.assertTrue(written.body().toString()
+        .contains(CedarPermission.getUpdateForArtifactType(type).getPermissionName()), written.body().toString());
+    Assertions.assertEquals(before, stored(type, id), "a refused update moved what was stored");
+  }
+
+  /** Every kind refuses a deletion by a user who may do everything with the kind except delete it. */
+  @ParameterizedTest
+  @EnumSource(value = CedarResourceType.class, names = {"TEMPLATE", "ELEMENT", "FIELD", "INSTANCE"})
+  public void aDeletionWithoutTheDeletePermissionIsRefused(CedarResourceType type) throws Exception {
+    String id = create(type).get(LinkedData.ID).asText();
+    JsonNode before = stored(type, id);
+    String etag = currentEtag(url(type, id), authHeader);
+
+    Reply deleted = asUserWith(List.of(CedarPermission.LOGGED_IN, CedarPermission.getCreateForArtifactType(type),
+            readPermission(type), CedarPermission.getUpdateForArtifactType(type)),
+        authorization -> ordinary(url(type, id), authorization, etag).delete());
+
+    Assertions.assertEquals(403, deleted.status(), deleted.body().toString());
+    Assertions.assertEquals(CedarErrorKey.PERMISSION_MISSING.getValue(), deleted.errorKey(), deleted.body().toString());
+    Assertions.assertEquals(before, stored(type, id), "a refused deletion removed what was stored");
+  }
+
+  /** Every kind refuses an update or a deletion at an identifier that is not a URL, before reading the store. */
+  @ParameterizedTest
+  @EnumSource(value = CedarResourceType.class, names = {"TEMPLATE", "ELEMENT", "FIELD", "INSTANCE"})
+  public void aWriteToAnIdentifierThatIsNotAUrlIsRefused(CedarResourceType type) throws Exception {
+    ObjectNode created = create(type);
+    String notAUrl = "https://not a url/" + java.util.UUID.randomUUID();
+    ObjectNode submitted = created.deepCopy().put(LinkedData.ID, notAUrl);
+
+    Reply written = reply(ordinary(url(type, notAUrl), authHeader, null).put(Entity.json(submitted.toString())));
+    Reply deleted = reply(ordinary(url(type, notAUrl), authHeader, "*").delete());
+
+    for (Reply refused : List.of(written, deleted)) {
+      Assertions.assertEquals(400, refused.status(), refused.body().toString());
+      Assertions.assertTrue(refused.body().path("message").asText().startsWith("The id is invalid"),
+          refused.body().toString());
+    }
+    Assertions.assertNull(stored(type, notAUrl), "a refused write stored an artifact");
+  }
+
+  /** A deletion conditioned on any current revision removes the artifact, for every kind. */
+  @ParameterizedTest
+  @EnumSource(value = CedarResourceType.class, names = {"TEMPLATE", "ELEMENT", "FIELD", "INSTANCE"})
+  public void aDeletionOfAnyCurrentRevisionRemovesTheArtifact(CedarResourceType type) throws Exception {
+    String id = create(type).get(LinkedData.ID).asText();
+
+    Reply deleted = reply(ordinary(url(type, id), authHeader, "*").delete());
+
+    Assertions.assertEquals(204, deleted.status(), deleted.body().toString());
+    Assertions.assertNull(stored(type, id), "the deletion answered 204 and left the artifact stored");
+  }
+
+  // Verbatim instance writes and the element occurrences a list or another element holds
+
+  private static final String TEMPLATE_WITH_A_LIST_AND_A_NESTED_ELEMENT = """
+      type: template
+      name: Occurrence Template
+      children:
+        - key: visit
+          type: element
+          name: Visit
+          configuration:
+            multiple: true
+            minItems: 0
+          children:
+            - key: note
+              type: text-field
+              name: Note
+        - key: address
+          type: element
+          name: Address
+          children:
+            - key: geo
+              type: element
+              name: Geo
+              children:
+                - key: latitude
+                  type: text-field
+                  name: Latitude
+      """;
+
+  private static Stream<Arguments> nestedOccurrences() {
+    return Stream.of(
+        Arguments.of(named("the second occurrence in a list", "/visit/1"), "/visit/1"),
+        Arguments.of(named("an element of an element", "/address/geo"), "/address/geo"));
+  }
+
+  /**
+   * A verbatim instance write refuses an element occurrence identifier that is not an absolute IRI wherever
+   * the occurrence is: in a list of occurrences, or inside another element. The answer names the path.
+   */
+  @ParameterizedTest
+  @MethodSource("nestedOccurrences")
+  public void aVerbatimInstanceWriteRefusesAnOccurrenceIdentifierAtAnyDepth(String occurrence, String reported)
+      throws Exception {
+    String templateId = createFromYaml(CedarResourceType.TEMPLATE, TEMPLATE_WITH_A_LIST_AND_A_NESTED_ELEMENT)
+        .get(LinkedData.ID).asText();
+    String id = createFromYaml(CedarResourceType.INSTANCE, "type: instance\nname: Occurrence Instance\nisBasedOn: "
+        + templateId + "\n").get(LinkedData.ID).asText();
+    JsonNode before = stored(CedarResourceType.INSTANCE, id);
+    ObjectNode submitted = before.deepCopy();
+    // Two occurrences of the listed element, the first with an identifier the repository minted.
+    for (int index = 0; index < 2; index++) {
+      ObjectNode visit = ((ObjectNode) submitted.get("address").deepCopy());
+      visit.remove("geo");
+      String minted = visit.get(LinkedData.ID).asText();
+      visit.put(LinkedData.ID, minted.substring(0, minted.lastIndexOf('/') + 1) + java.util.UUID.randomUUID());
+      visit.putObject("note").put("@value", "Visit " + index);
+      submitted.withArray("visit").add(visit);
+    }
+    ((ObjectNode) submitted.at(occurrence)).put(LinkedData.ID, TEMPORARY_ID);
+
+    Reply written = verbatimPut(CedarResourceType.INSTANCE, id, submitted);
+
+    assertVerbatimRefused(written);
+    Assertions.assertEquals(reported, written.body().path("parameters").path("occurrences").asText(),
+        written.body().toString());
+    Assertions.assertEquals(before, stored(CedarResourceType.INSTANCE, id));
   }
 }

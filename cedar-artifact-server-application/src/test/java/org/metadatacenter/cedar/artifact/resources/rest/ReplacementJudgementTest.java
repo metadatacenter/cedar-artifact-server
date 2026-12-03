@@ -10,9 +10,19 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.metadatacenter.cedar.artifact.resources.utils.TestUtil;
+import org.metadatacenter.constant.CustomHttpConstants;
 import org.metadatacenter.constant.LinkedData;
+import org.metadatacenter.error.CedarErrorKey;
+import org.metadatacenter.id.CedarUserId;
 import org.metadatacenter.model.CedarResourceType;
+import org.metadatacenter.model.validation.report.CedarValidationReport;
+import org.metadatacenter.server.security.model.auth.CedarPermission;
+import org.metadatacenter.server.security.model.user.CedarUser;
 import org.metadatacenter.util.json.JsonMapper;
+import org.metadatacenter.util.test.InMemoryUserService;
+import org.metadatacenter.util.test.TestAuthUtil;
 
 import java.io.IOException;
 import java.net.URLEncoder;
@@ -194,6 +204,115 @@ public class ReplacementJudgementTest extends AbstractRestTest {
 
     Assertions.assertEquals(400, judgement.getStatus(), judgement.readEntity(String.class));
     Assertions.assertEquals(404, request(url(judged)).get().getStatus());
+  }
+
+  /** A replacement the PUT would store is judged valid, and the answer says so as the PUT's does. */
+  @Test
+  public void aReplacementThePutWouldStoreIsJudgedValid() throws IOException {
+    ObjectNode source = storedTemplate();
+    String judged = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.TEMPLATE);
+    ObjectNode body = JsonMapper.STRICT_MAPPER.createObjectNode();
+    body.set("created", successorOf(source, judged));
+    body.set("replacement", successorOf(source, judged).put("schema:name", "Renamed by its author"));
+
+    Response judgement = request(url(judged) + "/replacement-judgement").post(Entity.json(body.toString()));
+
+    Assertions.assertEquals(204, judgement.getStatus(), judgement.readEntity(String.class));
+    Assertions.assertEquals(CedarValidationReport.IS_VALID,
+        judgement.getHeaderString(CustomHttpConstants.HEADER_CEDAR_VALIDATION_STATUS));
+    Assertions.assertEquals(404, request(url(judged)).get().getStatus(), "the judgement stored the successor");
+  }
+
+  /**
+   * The create by PUT checks the shape of the document it is sent, under the key of the replacement that
+   * follows it. The judgement applies the same check to the created document, so one without a name is
+   * refused as the create would refuse it.
+   */
+  @Test
+  public void aCreatedDocumentWithoutANameIsRefusedAsTheCreateByPutRefusesIt() throws IOException {
+    ObjectNode source = storedTemplate();
+    String judged = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.TEMPLATE);
+    ObjectNode body = JsonMapper.STRICT_MAPPER.createObjectNode();
+    body.set("created", successorOf(source, judged).put("schema:name", ""));
+    body.set("replacement", successorOf(source, judged));
+
+    Response judgement = request(url(judged) + "/replacement-judgement").post(Entity.json(body.toString()));
+    String judgedAnswer = judgement.readEntity(String.class);
+    String written = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.TEMPLATE);
+    Response created = request(url(written)).put(Entity.json(successorOf(source, written).put("schema:name", "")
+        .toString()));
+    String createdAnswer = created.readEntity(String.class);
+    if (created.getStatus() == 201) {
+      createdResources.put(written, CedarResourceType.TEMPLATE);
+    }
+
+    Assertions.assertEquals(400, created.getStatus(), createdAnswer);
+    Assertions.assertEquals(400, judgement.getStatus(), judgedAnswer);
+    Assertions.assertEquals(CedarErrorKey.TEMPLATE_NOT_UPDATED.getValue(),
+        JsonMapper.STRICT_MAPPER.readTree(createdAnswer).path("errorKey").asText(), createdAnswer);
+    Assertions.assertEquals(CedarErrorKey.TEMPLATE_NOT_UPDATED.getValue(),
+        JsonMapper.STRICT_MAPPER.readTree(judgedAnswer).path("errorKey").asText(), judgedAnswer);
+    Assertions.assertEquals(404, request(url(judged)).get().getStatus(), "the judgement stored the successor");
+  }
+
+  /**
+   * The judgement predicts a create followed by an update, so it is refused to a user who may make only
+   * one of the two, and it stores nothing.
+   */
+  @ParameterizedTest(name = "without {0}")
+  @ValueSource(strings = {"TEMPLATE_CREATE", "TEMPLATE_UPDATE"})
+  public void aUserWhoMayNotBothCreateAndUpdateTemplatesIsRefusedTheJudgement(String withheld) throws IOException {
+    ObjectNode source = storedTemplate();
+    String judged = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.TEMPLATE);
+    ObjectNode body = JsonMapper.STRICT_MAPPER.createObjectNode();
+    body.set("created", successorOf(source, judged));
+    body.set("replacement", successorOf(source, judged));
+    List<CedarPermission> granted = new ArrayList<>(List.of(CedarPermission.LOGGED_IN, CedarPermission.TEMPLATE_READ,
+        CedarPermission.TEMPLATE_CREATE, CedarPermission.TEMPLATE_UPDATE));
+    granted.remove(CedarPermission.valueOf(withheld));
+
+    InMemoryUserService users = TestAuthUtil.getInMemoryUserService(TestUtil.getCedarConfig());
+    CedarUserId userId = CedarUserId.build(TestAuthUtil.getTestUser2(TestUtil.getCedarConfig()).getId());
+    CedarUser user = users.findUser(userId);
+    List<String> original = List.copyOf(user.getPermissions());
+    users.replaceRolesAndPermissions(userId, user.getRoles(),
+        granted.stream().map(CedarPermission::getPermissionName).toList());
+    String answer;
+    int status;
+    try {
+      Response judgement = testClient.target(url(judged) + "/replacement-judgement").request()
+          .header(AUTHORIZATION, TestAuthUtil.getTestUser2AuthHeader(TestUtil.getCedarConfig()))
+          .post(Entity.json(body.toString()));
+      status = judgement.getStatus();
+      answer = judgement.readEntity(String.class);
+    } finally {
+      users.replaceRolesAndPermissions(userId, user.getRoles(), original);
+    }
+
+    Assertions.assertEquals(403, status, answer);
+    Assertions.assertEquals(CedarErrorKey.PERMISSION_MISSING.getValue(),
+        JsonMapper.STRICT_MAPPER.readTree(answer).path("errorKey").asText(), answer);
+    Assertions.assertTrue(answer.contains(CedarPermission.valueOf(withheld).getPermissionName()), answer);
+    Assertions.assertEquals(404, request(url(judged)).get().getStatus(), "the judgement stored the successor");
+  }
+
+  /**
+   * A judgement predicts a create at its identifier, so an identifier the create would refuse is refused:
+   * one that is not a URL, and a URL that is not an identifier this repository mints.
+   */
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"https://not a url/template", "https://example.org/templates/not-minted-here"})
+  public void aJudgementAtAnIdentifierACreateCouldNotUseIsRefused(String id) throws IOException {
+    ObjectNode source = storedTemplate();
+    ObjectNode body = JsonMapper.STRICT_MAPPER.createObjectNode();
+    body.set("created", successorOf(source, id));
+    body.set("replacement", successorOf(source, id));
+
+    Response judgement = request(url(id) + "/replacement-judgement").post(Entity.json(body.toString()));
+    String answer = judgement.readEntity(String.class);
+
+    Assertions.assertEquals(400, judgement.getStatus(), answer);
+    Assertions.assertTrue(JsonMapper.STRICT_MAPPER.readTree(answer).path("message").asText().contains("id"), answer);
   }
 
   /** A template as the server stores it, created for this case. */

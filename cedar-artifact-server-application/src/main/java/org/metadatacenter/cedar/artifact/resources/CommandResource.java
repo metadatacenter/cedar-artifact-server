@@ -25,6 +25,7 @@ import org.metadatacenter.model.request.ResourceTypeDetector;
 import org.metadatacenter.model.validation.report.CedarValidationReport;
 import org.metadatacenter.model.validation.report.ValidationReport;
 import org.metadatacenter.rest.context.CedarRequestContext;
+import org.metadatacenter.rest.exception.CedarAssertionException;
 import org.metadatacenter.server.service.TemplateService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -80,7 +81,9 @@ public class CommandResource extends AbstractArtifactServerResource {
           + "ask whether its work is valid before sending it. An instance may instead be validated "
           + "against a template supplied alongside it, as `{\"schema\": …, \"instance\": …}`; that "
           + "composite is a JSON convenience rather than an artifact, so it has no YAML form and a "
-          + "YAML body is read as the artifact itself. The report is returned with 200 whether or not "
+          + "YAML body is read as the artifact itself. A JSON-LD instance keeps its ordinary fields named "
+          + "instance or schema; those keys are wrapper keys only on the surrounding composite object. "
+          + "The report is returned with 200 whether or not "
           + "the artifact is valid: an invalid artifact is an answer, not a failed request.")
   @RequestBody(required = true, description = "The artifact to validate, or an instance and the "
       + "template to validate it against.",
@@ -132,21 +135,28 @@ public class CommandResource extends AbstractArtifactServerResource {
 
   private ValidationReport validateTemplateInstance(JsonNode payload) throws CedarException {
     try {
-      ValidationReport validationReport = null;
-      JsonNode instanceObject = getInstanceObject(payload);
-      if (hasUserSpecifiedSchema(payload)) {
-        validationReport = validateUsingUserSpecifiedSchema(payload, instanceObject);
-      } else {
-        validationReport = validateUsingInstanceSpecifiedSchema(instanceObject);
+      boolean composite = isCompositeRequest(payload);
+      JsonNode instanceObject = composite ? payload.path("instance") : payload;
+      if (!instanceObject.isObject()) {
+        throw new CedarAssertionException("The instance to validate must be a JSON object.");
       }
-      return validationReport;
+      if (composite && payload.hasNonNull("schema")) {
+        if (!payload.path("schema").isObject()) {
+          throw new CedarAssertionException("The composite request's schema must be a template JSON object.");
+        }
+        return validateUsingUserSpecifiedSchema(payload, instanceObject);
+      }
+      return validateUsingInstanceSpecifiedSchema(instanceObject);
     } catch (IOException e) {
       throw new CedarProcessingException(e);
     }
   }
 
-  private boolean hasUserSpecifiedSchema(JsonNode payload) {
-    return !payload.path("schema").isMissingNode() && !payload.path("schema").isNull();
+  private static boolean isCompositeRequest(JsonNode payload) {
+    // A raw instance identifies itself with its JSON-LD context or template reference, even when
+    // one is malformed or missing. Its ordinary child values must never select a different document.
+    return payload.isObject() && !payload.has("@context") && !payload.has("schema:isBasedOn")
+        && (payload.has("instance") || payload.has("schema"));
   }
 
   private ValidationReport validateUsingUserSpecifiedSchema(JsonNode payload, JsonNode instanceObject) throws CedarException {
@@ -161,14 +171,6 @@ public class CommandResource extends AbstractArtifactServerResource {
   private ValidationReport validateUsingInstanceSpecifiedSchema(JsonNode instanceObject) throws IOException, CedarException {
     JsonNode instanceSchema = getSchemaSource(templateService, instanceObject);
     return validateTemplateInstance(instanceObject, instanceSchema);
-  }
-
-  private static JsonNode getInstanceObject(JsonNode payload) throws CedarException {
-    JsonNode instanceObject = payload;
-    if (!payload.path("instance").isMissingNode()) {
-      instanceObject = payload.get("instance");
-    }
-    return instanceObject;
   }
 
 }

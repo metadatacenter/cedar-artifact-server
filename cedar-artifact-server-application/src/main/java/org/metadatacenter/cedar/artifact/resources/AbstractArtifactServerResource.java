@@ -250,11 +250,26 @@ public abstract class AbstractArtifactServerResource extends CedarMicroserviceRe
     }
   }
 
+  /**
+   * The semantic checks of this request. Every validation of the request shares them, so the validation a
+   * write runs after minting child identifiers reuses each answer the first validation received rather
+   * than asking for it again. Minting changes no default and no value, so the second validation asks the
+   * same questions. Outside a request each call gets checks of its own.
+   */
   private SemanticValueVerification semanticVerification() {
-    return new SemanticValueVerification(cedarConfig.getServers().getTerminology().getBase(),
-        cedarConfig.getServers().getBridge().getBase(),
+    if (request != null && request.getAttribute(SEMANTIC_VERIFICATION) instanceof SemanticValueVerification shared) {
+      return shared;
+    }
+    SemanticValueVerification verification = new SemanticValueVerification(
+        cedarConfig.getServers().getTerminology().getBase(), cedarConfig.getServers().getBridge().getBase(),
         httpHeaders == null ? null : httpHeaders.getHeaderString(HttpHeaders.AUTHORIZATION));
+    if (request != null) {
+      request.setAttribute(SEMANTIC_VERIFICATION, verification);
+    }
+    return verification;
   }
+
+  private static final String SEMANTIC_VERIFICATION = SemanticValueVerification.class.getName();
 
   private static ModelValidator newModelValidator() {
     return new CedarValidator();

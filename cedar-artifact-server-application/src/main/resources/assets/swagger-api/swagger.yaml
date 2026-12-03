@@ -26,7 +26,7 @@ info:
     Artifacts are read and written as JSON or YAML, selected by the Accept and Content-Type
     headers. The compact YAML form is a lossy read-time convenience: it can be read but not stored.
   title: CEDAR Artifact Server API
-  version: 2.9.39
+  version: 3.0.0
 paths:
   /:
     get:
@@ -49,8 +49,10 @@ paths:
         \ it. An instance may instead be validated against a template supplied alongside\
         \ it, as `{\"schema\": …, \"instance\": …}`; that composite is a JSON convenience\
         \ rather than an artifact, so it has no YAML form and a YAML body is read\
-        \ as the artifact itself. The report is returned with 200 whether or not the\
-        \ artifact is valid: an invalid artifact is an answer, not a failed request."
+        \ as the artifact itself. A JSON-LD instance keeps its ordinary fields named\
+        \ instance or schema; those keys are wrapper keys only on the surrounding\
+        \ composite object. The report is returned with 200 whether or not the artifact\
+        \ is valid: an invalid artifact is an answer, not a failed request."
       operationId: validateResource
       parameters:
       - description: "Artifact type to validate against: `template`, `element`, `field`,\
@@ -2865,10 +2867,7 @@ components:
       properties:
         entities:
           type: object
-          additionalProperties:
-            type: object
-            description: Named domain entities associated with exception-mapped errors.
-            nullable: true
+          additionalProperties: true
           description: Named domain entities associated with exception-mapped errors.
           nullable: true
         errorId:
@@ -3008,6 +3007,7 @@ components:
           - rateLimitExceeded
           - rateLimitUnavailable
           - internalError
+          - null
           nullable: true
         errorReasonKey:
           type: string
@@ -3020,6 +3020,7 @@ components:
           - templateReferencedInInstances
           - validationError
           - continuationExpired
+          - null
           nullable: true
         errorType:
           type: string
@@ -3031,6 +3032,7 @@ components:
           - permission
           - server
           - validationError
+          - null
           nullable: true
         message:
           type: string
@@ -3038,9 +3040,7 @@ components:
           nullable: true
         objects:
           type: object
-          additionalProperties:
-            type: object
-            description: Named structured values associated with the error.
+          additionalProperties: true
           description: Named structured values associated with the error.
         operation:
           type: object
@@ -3048,9 +3048,7 @@ components:
           nullable: true
         parameters:
           type: object
-          additionalProperties:
-            type: object
-            description: Named scalar values associated with the error.
+          additionalProperties: true
           description: Named scalar values associated with the error.
         status:
           type: string
@@ -3073,6 +3071,7 @@ components:
           - logoutImmediately
           - provideAuthorizationHeader
           - refreshToken
+          - null
           nullable: true
       required:
       - status
