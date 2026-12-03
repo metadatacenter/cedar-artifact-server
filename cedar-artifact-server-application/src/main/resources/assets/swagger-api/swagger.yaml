@@ -49,8 +49,10 @@ paths:
         \ it. An instance may instead be validated against a template supplied alongside\
         \ it, as `{\"schema\": …, \"instance\": …}`; that composite is a JSON convenience\
         \ rather than an artifact, so it has no YAML form and a YAML body is read\
-        \ as the artifact itself. The report is returned with 200 whether or not the\
-        \ artifact is valid: an invalid artifact is an answer, not a failed request."
+        \ as the artifact itself. A JSON-LD instance keeps its ordinary fields named\
+        \ instance or schema; those keys are wrapper keys only on the surrounding\
+        \ composite object. The report is returned with 200 whether or not the artifact\
+        \ is valid: an invalid artifact is an answer, not a failed request."
       operationId: validateResource
       parameters:
       - description: "Artifact type to validate against: `template`, `element`, `field`,\
