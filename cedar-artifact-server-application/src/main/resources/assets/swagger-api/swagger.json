@@ -91,6 +91,16 @@
             },
             "description" : "Unauthorized"
           },
+          "415" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              }
+            },
+            "description" : "Unsupported media type"
+          },
           "500" : {
             "content" : {
               "application/json" : {
@@ -477,7 +487,10 @@
           "name" : "limit",
           "schema" : {
             "type" : "integer",
-            "format" : "int32"
+            "format" : "int32",
+            "default" : 100,
+            "maximum" : 500,
+            "minimum" : 1
           }
         }, {
           "description" : "How many artifacts to skip before the first one returned. Defaults to 0.",
@@ -485,7 +498,9 @@
           "name" : "offset",
           "schema" : {
             "type" : "integer",
-            "format" : "int32"
+            "format" : "int32",
+            "default" : 0,
+            "minimum" : 0
           }
         }, {
           "description" : "Return only the summary fields configured for this artifact type.",
@@ -716,6 +731,26 @@
               }
             },
             "description" : "The Accept header names no representation this artifact can be served in."
+          },
+          "415" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              },
+              "application/x-yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              },
+              "application/yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              }
+            },
+            "description" : "Unsupported media type"
           },
           "500" : {
             "content" : {
@@ -1261,6 +1296,26 @@
             },
             "description" : "The supplied If-Match value is stale, weak, or malformed, or another writer created, changed or deleted the artifact after it was read. When a revision exists, the error body's `parameters.currentETag` identifies it, unless the server could not read it after refusing the write. A template that instances reference can not be deleted or have its children replaced, and that refusal carries the `errorReasonKey` `templateReferencedInInstances`."
           },
+          "415" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              },
+              "application/x-yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              },
+              "application/yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              }
+            },
+            "description" : "Unsupported media type"
+          },
           "428" : {
             "content" : {
               "application/json" : {
@@ -1320,7 +1375,10 @@
           "name" : "limit",
           "schema" : {
             "type" : "integer",
-            "format" : "int32"
+            "format" : "int32",
+            "default" : 100,
+            "maximum" : 500,
+            "minimum" : 1
           }
         }, {
           "description" : "How many artifacts to skip before the first one returned. Defaults to 0.",
@@ -1328,7 +1386,9 @@
           "name" : "offset",
           "schema" : {
             "type" : "integer",
-            "format" : "int32"
+            "format" : "int32",
+            "default" : 0,
+            "minimum" : 0
           }
         }, {
           "description" : "Return only the summary fields configured for this artifact type.",
@@ -1559,6 +1619,26 @@
               }
             },
             "description" : "The Accept header names no representation this artifact can be served in."
+          },
+          "415" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              },
+              "application/x-yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              },
+              "application/yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              }
+            },
+            "description" : "Unsupported media type"
           },
           "500" : {
             "content" : {
@@ -2104,6 +2184,26 @@
             },
             "description" : "The supplied If-Match value is stale, weak, or malformed, or another writer created, changed or deleted the artifact after it was read. When a revision exists, the error body's `parameters.currentETag` identifies it, unless the server could not read it after refusing the write. A template that instances reference can not be deleted or have its children replaced, and that refusal carries the `errorReasonKey` `templateReferencedInInstances`."
           },
+          "415" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              },
+              "application/x-yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              },
+              "application/yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              }
+            },
+            "description" : "Unsupported media type"
+          },
           "428" : {
             "content" : {
               "application/json" : {
@@ -2163,7 +2263,10 @@
           "name" : "limit",
           "schema" : {
             "type" : "integer",
-            "format" : "int32"
+            "format" : "int32",
+            "default" : 100,
+            "maximum" : 500,
+            "minimum" : 1
           }
         }, {
           "description" : "How many artifacts to skip before the first one returned. Defaults to 0.",
@@ -2171,7 +2274,9 @@
           "name" : "offset",
           "schema" : {
             "type" : "integer",
-            "format" : "int32"
+            "format" : "int32",
+            "default" : 0,
+            "minimum" : 0
           }
         }, {
           "description" : "Return only the summary fields configured for this artifact type.",
@@ -2409,6 +2514,26 @@
               }
             },
             "description" : "The Accept header names no representation this artifact can be served in."
+          },
+          "415" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              },
+              "application/x-yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              },
+              "application/yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              }
+            },
+            "description" : "Unsupported media type"
           },
           "500" : {
             "content" : {
@@ -2989,6 +3114,26 @@
             },
             "description" : "The supplied If-Match value is stale, weak, or malformed, or another writer created, changed or deleted the artifact after it was read. When a revision exists, the error body's `parameters.currentETag` identifies it, unless the server could not read it after refusing the write. A template that instances reference can not be deleted or have its children replaced, and that refusal carries the `errorReasonKey` `templateReferencedInInstances`."
           },
+          "415" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              },
+              "application/x-yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              },
+              "application/yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              }
+            },
+            "description" : "Unsupported media type"
+          },
           "428" : {
             "content" : {
               "application/json" : {
@@ -3048,7 +3193,10 @@
           "name" : "limit",
           "schema" : {
             "type" : "integer",
-            "format" : "int32"
+            "format" : "int32",
+            "default" : 100,
+            "maximum" : 500,
+            "minimum" : 1
           }
         }, {
           "description" : "How many artifacts to skip before the first one returned. Defaults to 0.",
@@ -3056,7 +3204,9 @@
           "name" : "offset",
           "schema" : {
             "type" : "integer",
-            "format" : "int32"
+            "format" : "int32",
+            "default" : 0,
+            "minimum" : 0
           }
         }, {
           "description" : "Return only the summary fields configured for this artifact type.",
@@ -3287,6 +3437,26 @@
               }
             },
             "description" : "The Accept header names no representation this artifact can be served in."
+          },
+          "415" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              },
+              "application/x-yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              },
+              "application/yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              }
+            },
+            "description" : "Unsupported media type"
           },
           "500" : {
             "content" : {
@@ -3831,6 +4001,26 @@
               }
             },
             "description" : "The supplied If-Match value is stale, weak, or malformed, or another writer created, changed or deleted the artifact after it was read. When a revision exists, the error body's `parameters.currentETag` identifies it, unless the server could not read it after refusing the write. A template that instances reference can not be deleted or have its children replaced, and that refusal carries the `errorReasonKey` `templateReferencedInInstances`."
+          },
+          "415" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              },
+              "application/x-yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              },
+              "application/yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              }
+            },
+            "description" : "Unsupported media type"
           },
           "428" : {
             "content" : {
