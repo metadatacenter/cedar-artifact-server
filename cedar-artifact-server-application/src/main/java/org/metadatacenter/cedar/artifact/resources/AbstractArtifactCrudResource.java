@@ -118,13 +118,13 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
 
     CedarRequestBody body = artifactRequestBody(requestBody, resourceType);
     c.must(body).be(NonEmpty);
-    JsonNode artifact = body.asJson();
+    JsonNode artifact = body.requireJson();
 
     enforceMandatoryNullOrMissingId(artifact, resourceType, notCreatedKey);
     enforceMandatoryName(artifact, resourceType, notCreatedKey);
     JsonSchemaTitleAndDescription.derive(artifact, resourceType);
 
-    ProvenanceInfo pi = provenanceUtil.build(c.getCedarUser());
+    ProvenanceInfo pi = provenanceUtil.build(c.requireCedarUser());
     setProvenanceAndId(resourceType, artifact, pi);
 
     Response response = null;
@@ -353,11 +353,11 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
 
     CedarRequestBody body = artifactRequestBody(requestBody, resourceType);
     c.must(body).be(NonEmpty);
-    JsonNode newArtifact = body.asJson();
+    JsonNode newArtifact = body.requireJson();
 
     enforceReplacementShape(id, newArtifact, resourceType, notUpdatedKey);
 
-    ProvenanceInfo pi = provenanceUtil.build(c.getCedarUser());
+    ProvenanceInfo pi = provenanceUtil.build(c.requireCedarUser());
     if (verbatim) {
       // Nothing is assigned: the document is stored as stated, which is the whole point. Every child
       // identifier must already be an absolute IRI, since minting one would break that promise and
@@ -477,7 +477,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
       throw new CedarProcessingException(e);
     }
 
-    ProvenanceInfo pi = provenanceUtil.build(c.getCedarUser());
+    ProvenanceInfo pi = provenanceUtil.build(c.requireCedarUser());
 
     // A create by PUT runs the same shape checks under the same key as the replacement that follows it.
     JsonNode stored = body.get("created").deepCopy();
@@ -850,8 +850,8 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
         .build();
   }
 
-  protected @Nullable Response enforceIfMatch(String ifMatch, long currentRevision, String artifactId) {
-    if (RevisionPreconditionParser.isAbsent(ifMatch)) {
+  protected @Nullable Response enforceIfMatch(@Nullable String ifMatch, long currentRevision, String artifactId) {
+    if (ifMatch == null || RevisionPreconditionParser.isAbsent(ifMatch)) {
       return CedarResponse.preconditionRequired()
           .id(artifactId)
           .errorKey(CedarErrorKey.ARTIFACT_PRECONDITION_REQUIRED)
@@ -950,7 +950,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
     }
 
     String ifMatch = c.getIfMatchHeader();
-    if (RevisionPreconditionParser.isAbsent(ifMatch)) {
+    if (ifMatch == null || RevisionPreconditionParser.isAbsent(ifMatch)) {
       return CedarResponse.preconditionRequired()
           .id(id)
           .errorKey(CedarErrorKey.ARTIFACT_PRECONDITION_REQUIRED)
