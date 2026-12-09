@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Request-scoped exact-identifier checks. Each request may take 5 seconds, and all checks of a write
@@ -43,17 +44,19 @@ final class SemanticValueVerification {
   private static final Map<String, String> AUTHORITY_ROUTES = Map.of(
       "ext-orcid", "orcid", "ext-ror", "ror", "ext-rrid", "rrid", "ext-pubmed", "pmid",
       "ext-doi", "doi", "ext-pfas", "comp-tox", "ext-nih-grant-id", "nih-grant");
-  private final String terminologyBase, bridgeBase, authorization;
+  // A base is absent where its service is not configured, and the authorization where the request carried none.
+  private final @Nullable String terminologyBase, bridgeBase, authorization;
   private final Sender sender;
   private final Map<String, JsonNode> checked = new HashMap<>();
   private final Set<String> unresponsive = new HashSet<>();
   private final Map<String, Integer> unavailableValues = new LinkedHashMap<>();
   private final long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
 
-  SemanticValueVerification(String terminologyBase, String bridgeBase, String authorization) {
+  SemanticValueVerification(@Nullable String terminologyBase, @Nullable String bridgeBase, @Nullable String authorization) {
     this(terminologyBase, bridgeBase, authorization, request -> HTTP.send(request, HttpResponse.BodyHandlers.ofString()));
   }
-  SemanticValueVerification(String terminologyBase, String bridgeBase, String authorization, Sender sender) {
+  SemanticValueVerification(@Nullable String terminologyBase, @Nullable String bridgeBase, @Nullable String authorization,
+                            Sender sender) {
     this.terminologyBase = terminologyBase;
     this.bridgeBase = bridgeBase;
     this.authorization = authorization;
@@ -120,7 +123,7 @@ final class SemanticValueVerification {
         result.path("message").asText("Semantic verification is unavailable."), status));
   }
 
-  private JsonNode request(String endpoint, JsonNode body, boolean controlled) {
+  private JsonNode request(@Nullable String endpoint, JsonNode body, boolean controlled) {
     if (endpoint == null) return unavailable("the verifying service", "no address is configured for it");
     if (checked.size() >= 256) return unavailable(endpoint, "the write reached its limit of 256 distinct checks");
     if (System.nanoTime() >= deadline) return unavailable(endpoint, "the write used its 30 seconds of checking");
@@ -173,7 +176,7 @@ final class SemanticValueVerification {
     return JsonMapper.MAPPER.createObjectNode().put("status", "unavailable").put("code", "semanticUnavailable")
         .put("message", "Semantic verification is unavailable.").put("reason", endpoint + " " + reason);
   }
-  private static String endpoint(String base, String path) {
+  private static @Nullable String endpoint(@Nullable String base, String path) {
     return base == null || base.isEmpty() ? null : base + (base.endsWith("/") ? "" : "/") + path;
   }
   private static boolean isChild(JsonNode field) { return field.path("_ui").isObject() || field.path("items").path("_ui").isObject(); }

@@ -39,6 +39,7 @@ import java.util.Optional;
 
 import static org.metadatacenter.constant.CedarPathParameters.PP_ID;
 import static org.metadatacenter.constant.CedarQueryParameters.*;
+import org.jspecify.annotations.Nullable;
 
 @Path("/template-elements")
 @Produces(MediaType.APPLICATION_JSON)
@@ -304,7 +305,7 @@ public class TemplateElementsResource extends AbstractArtifactCrudResource {
   }
 
   @Override
-  protected List<JsonNode> findAllArtifactsInService(Integer limit, Integer offset, List<String> fieldNames,
+  protected List<JsonNode> findAllArtifactsInService(Integer limit, Integer offset, @Nullable List<String> fieldNames,
                                                      FieldNameInEx includeExclude) throws IOException {
     return templateElementService.findAllTemplateElements(limit, offset, fieldNames, includeExclude);
   }

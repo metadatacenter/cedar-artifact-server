@@ -42,7 +42,7 @@ public final class ArtifactServiceAuthenticationFilter implements ContainerReque
     var values = request.getHeaders().get(ArtifactServiceConfig.HEADER);
     String candidate = values != null && values.size() == 1 ? values.get(0) : null;
     boolean accepted = false;
-    if (ArtifactServiceConfig.isValidKey(candidate)) {
+    if (candidate != null && ArtifactServiceConfig.isValidKey(candidate)) {
       byte[] supplied = digest(candidate);
       accepted = MessageDigest.isEqual(current, supplied) | MessageDigest.isEqual(previous, supplied);
     }
