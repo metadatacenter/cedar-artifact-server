@@ -204,7 +204,10 @@ public abstract class AbstractArtifactServerResource extends CedarMicroserviceRe
     }
     for (Rendering rendering : renderings) {
       try {
-        rendering.render().apply(model);
+        if (rendering.render().apply(model) == null) {
+          return withError(report, new ErrorItem("The artifact can not be rendered as " + rendering.format()
+              + ": renderer returned null"));
+        }
       } catch (RuntimeException e) {
         return withError(report, new ErrorItem("The artifact can not be rendered as " + rendering.format() + ": "
             + e.getMessage()));
