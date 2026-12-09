@@ -283,7 +283,7 @@ public class TemplateFieldsResource extends AbstractArtifactCrudResource {
   }
 
   @Override
-  protected ArtifactWithRevision<JsonNode> findArtifactWithRevisionInService(String id) throws IOException {
+  protected @Nullable ArtifactWithRevision<JsonNode> findArtifactWithRevisionInService(String id) throws IOException {
     return templateFieldService.findTemplateFieldWithRevision(id);
   }
 

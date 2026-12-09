@@ -21,7 +21,7 @@ public class ArtifactPage extends PagedListResponse {
 
   private final List<JsonNode> artifacts;
 
-  public ArtifactPage(List<JsonNode> artifacts, @Nullable String requestUrl, long totalCount, int limit, int offset) {
+  public ArtifactPage(List<JsonNode> artifacts, String requestUrl, long totalCount, int limit, int offset) {
     this.artifacts = artifacts;
     page(requestUrl, totalCount, limit, offset, false);
   }
@@ -38,7 +38,7 @@ public class ArtifactPage extends PagedListResponse {
     private @Nullable List<JsonNode> artifacts;
 
     private OfSchemaArtifacts() {
-      super(List.of(), null, 0, 1, 0);
+      super(List.of(), "", 0, 1, 0);
     }
   }
 
@@ -50,7 +50,7 @@ public class ArtifactPage extends PagedListResponse {
     private @Nullable List<JsonNode> artifacts;
 
     private OfInstances() {
-      super(List.of(), null, 0, 1, 0);
+      super(List.of(), "", 0, 1, 0);
     }
   }
 }

@@ -361,7 +361,7 @@ public class TemplatesResource extends AbstractArtifactCrudResource {
   }
 
   @Override
-  protected ArtifactWithRevision<JsonNode> findArtifactWithRevisionInService(String id) throws IOException {
+  protected @Nullable ArtifactWithRevision<JsonNode> findArtifactWithRevisionInService(String id) throws IOException {
     return templateService.findTemplateWithRevision(id);
   }
 

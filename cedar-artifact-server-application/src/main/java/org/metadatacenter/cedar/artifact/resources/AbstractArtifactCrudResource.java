@@ -78,7 +78,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
 
   protected abstract ArtifactWithRevision<JsonNode> createArtifactWithRevisionInService(JsonNode artifact) throws IOException;
 
-  protected abstract ArtifactWithRevision<JsonNode> findArtifactWithRevisionInService(String id) throws IOException;
+  protected abstract @Nullable ArtifactWithRevision<JsonNode> findArtifactWithRevisionInService(String id) throws IOException;
 
   protected abstract JsonNode updateArtifactInService(String id, JsonNode content, long expectedRevision) throws IOException,
       ArtifactServerResourceNotFoundException;
