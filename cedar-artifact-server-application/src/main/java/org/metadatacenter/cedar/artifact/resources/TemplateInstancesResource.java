@@ -14,7 +14,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.security.SecurityRequirementEntry;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.github.jsonldjava.core.JsonLdError;
 import org.metadatacenter.util.http.CedarError;
 import org.metadatacenter.util.artifact.InstanceArtifactDocument;
 import org.metadatacenter.config.CedarConfig;
@@ -28,6 +27,7 @@ import org.metadatacenter.exception.CedarProcessingException;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.request.OutputFormatType;
 import org.metadatacenter.model.request.OutputFormatTypeDetector;
+import org.metadatacenter.model.rdf.RdfConversionException;
 import org.metadatacenter.model.trimmer.JsonLdDocument;
 import org.metadatacenter.model.validation.report.CedarValidationReport;
 import org.metadatacenter.model.validation.report.ValidationReport;
@@ -143,12 +143,12 @@ public class TemplateInstancesResource extends AbstractArtifactCrudResource {
 
     CedarRequestBody body = artifactRequestBody(requestBody, CedarResourceType.INSTANCE, templateService::findTemplate);
     c.must(body).be(NonEmpty);
-    JsonNode templateInstance = body.asJson();
+    JsonNode templateInstance = body.requireJson();
 
     enforceMandatoryNullOrMissingId(templateInstance, CedarResourceType.INSTANCE, CedarErrorKey.TEMPLATE_INSTANCE_NOT_CREATED);
     enforceMandatoryName(templateInstance, CedarResourceType.INSTANCE, CedarErrorKey.TEMPLATE_INSTANCE_NOT_CREATED);
 
-    ProvenanceInfo pi = provenanceUtil.build(c.getCedarUser());
+    ProvenanceInfo pi = provenanceUtil.build(c.requireCedarUser());
     setProvenanceAndId(CedarResourceType.INSTANCE, templateInstance, pi);
 
     // Kept in the signature for wire compatibility only. Artifact validation
@@ -410,7 +410,7 @@ public class TemplateInstancesResource extends AbstractArtifactCrudResource {
 
     CedarRequestBody body = artifactRequestBody(requestBody, CedarResourceType.INSTANCE, templateService::findTemplate);
     c.must(body).be(NonEmpty);
-    JsonNode newInstance = body.asJson();
+    JsonNode newInstance = body.requireJson();
 
     enforceMandatoryFieldsInPut(id, newInstance, CedarResourceType.INSTANCE, CedarErrorKey.TEMPLATE_INSTANCE_NOT_UPDATED);
     enforceMandatoryName(newInstance, CedarResourceType.INSTANCE, CedarErrorKey.TEMPLATE_INSTANCE_NOT_UPDATED);
@@ -422,7 +422,7 @@ public class TemplateInstancesResource extends AbstractArtifactCrudResource {
       }
     }
 
-    ProvenanceInfo pi = provenanceUtil.build(c.getCedarUser());
+    ProvenanceInfo pi = provenanceUtil.build(c.requireCedarUser());
     if (!verbatim) {
       stampProvenanceForPut(newInstance, currentTemplateInstance, pi);
 
@@ -573,7 +573,7 @@ public class TemplateInstancesResource extends AbstractArtifactCrudResource {
   private String getRdfString(JsonNode templateInstance) throws CedarException {
     try {
       return new JsonLdDocument(templateInstance).asRdf();
-    } catch (JsonLdError e) {
+    } catch (RdfConversionException e) {
       throw new CedarProcessingException("Error while converting the instance to RDF", e);
     }
   }

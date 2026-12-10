@@ -115,14 +115,9 @@ public abstract class AbstractResourceTest {
     baseTestUrl = TestConstants.BASE_URL + ":" + serverApplication.getLocalPort();
 
     // Set up test client. Many tests check only the response status and never read the entity,
-    // which keeps the pooled connection leased until the response is garbage collected; the pool
-    // must outsize the largest parameterized test class (432 runs), or the client deadlocks
-    // waiting for a free connection.
-    // The former RESTEasy client (ResteasyClientBuilder.connectionPoolSize) no longer works: under
-    // jakarta ws.rs 3.0 the runtime resolves to Jersey, so build the client through Dropwizard's
-    // JerseyClientBuilder instead. A large per-route pool is required because many tests never read
-    // the response entity (the pooled connection stays leased until GC), so it must outsize the
-    // largest parameterized test class. reuseForks shares one JVM, so the client name must be unique
+    // which keeps the pooled connection leased until the response is garbage collected; the per-route
+    // pool must outsize the largest parameterized test class (432 runs), or the client deadlocks
+    // waiting for a free connection. reuseForks shares one JVM, so the client name must be unique
     // per build to avoid a metrics-registry collision.
     JerseyClientConfiguration clientConfig = new JerseyClientConfiguration();
     clientConfig.setTimeout(Duration.milliseconds(DEFAULT_TIMEOUT));

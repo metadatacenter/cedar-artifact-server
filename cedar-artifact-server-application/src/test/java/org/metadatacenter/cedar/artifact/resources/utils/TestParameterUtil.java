@@ -13,9 +13,6 @@ public class TestParameterUtil {
    * Example
    * Input: {{p1, p2}}, {{p3}, {p4}}
    * Output: {{p1, p2, p3}, {p1, p2, p4}}
-   *
-   * @param parameterLists
-   * @return
    */
   public static Object[] getParameterPermutations(List<List<Object>> parameterLists) {
     if (parameterLists == null || parameterLists.isEmpty()) {

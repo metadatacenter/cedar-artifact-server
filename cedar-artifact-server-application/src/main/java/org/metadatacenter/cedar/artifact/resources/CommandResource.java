@@ -114,11 +114,14 @@ public class CommandResource extends AbstractArtifactServerResource {
 
     ResourceType resourceType = ResourceTypeDetector.detectType(type == null ? "" : type);
     CedarResourceType kind = CedarResourceType.forValue(resourceType.getValue());
+    if (kind == null) {
+      throw new IllegalStateException("The type " + resourceType + " has no resource type");
+    }
     // A YAML instance is completed against its template, as a write of it is, so that this reports
     // what the write would decide rather than every field the YAML could not express.
     ArtifactYamlTranscoder.TemplateResolver templates =
         kind == CedarResourceType.INSTANCE ? templateService::findTemplate : null;
-    JsonNode resourceNode = artifactRequestBody(requestBody, kind, templates).asJson();
+    JsonNode resourceNode = artifactRequestBody(requestBody, kind, templates).requireJson();
     ValidationReport validationReport = validateResource(resourceNode, resourceType);
     return Response.ok().entity(validationReport).build();
   }

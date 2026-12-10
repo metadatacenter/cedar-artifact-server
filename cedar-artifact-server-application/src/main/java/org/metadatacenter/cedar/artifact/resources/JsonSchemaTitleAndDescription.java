@@ -95,10 +95,6 @@ public final class JsonSchemaTitleAndDescription {
     return LIBRARY_ATTRIBUTION;
   }
 
-  /**
-   * The word the pair uses for the artifact's kind, or null for a kind that carries no pair. A static
-   * field is a field here as everywhere else the resource types are concerned.
-   */
   /** The word for a kind that carries the pair. */
   private static String pairedKind(CedarResourceType resourceType) {
     String kind = kindWord(resourceType);
@@ -107,6 +103,10 @@ public final class JsonSchemaTitleAndDescription {
     return kind;
   }
 
+  /**
+   * The word the pair uses for the artifact's kind, or null for a kind that carries no pair. A static
+   * field is a field here as everywhere else the resource types are concerned.
+   */
   private static @Nullable String kindWord(@Nullable CedarResourceType resourceType) {
     if (resourceType == null) {
       return null;
