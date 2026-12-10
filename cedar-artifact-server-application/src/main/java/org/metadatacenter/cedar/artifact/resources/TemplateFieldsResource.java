@@ -39,6 +39,7 @@ import java.util.Optional;
 
 import static org.metadatacenter.constant.CedarPathParameters.PP_ID;
 import static org.metadatacenter.constant.CedarQueryParameters.*;
+import org.jspecify.annotations.Nullable;
 
 @Path("/template-fields")
 @Produces(MediaType.APPLICATION_JSON)
@@ -282,7 +283,7 @@ public class TemplateFieldsResource extends AbstractArtifactCrudResource {
   }
 
   @Override
-  protected ArtifactWithRevision<JsonNode> findArtifactWithRevisionInService(String id) throws IOException {
+  protected @Nullable ArtifactWithRevision<JsonNode> findArtifactWithRevisionInService(String id) throws IOException {
     return templateFieldService.findTemplateFieldWithRevision(id);
   }
 
@@ -304,7 +305,7 @@ public class TemplateFieldsResource extends AbstractArtifactCrudResource {
   }
 
   @Override
-  protected List<JsonNode> findAllArtifactsInService(Integer limit, Integer offset, List<String> fieldNames,
+  protected List<JsonNode> findAllArtifactsInService(Integer limit, Integer offset, @Nullable List<String> fieldNames,
                                                      FieldNameInEx includeExclude) throws IOException {
     return templateFieldService.findAllTemplateFields(limit, offset, fieldNames, includeExclude);
   }

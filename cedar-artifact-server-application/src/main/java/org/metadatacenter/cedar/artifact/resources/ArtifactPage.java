@@ -8,6 +8,7 @@ import org.metadatacenter.util.artifact.SchemaArtifactDocument;
 import org.metadatacenter.util.http.PagedListResponse;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A page of one artifact type's stored documents, in CEDAR's body paging envelope.
@@ -32,22 +33,24 @@ public class ArtifactPage extends PagedListResponse {
   /** A page of templates, elements or fields, for the API description. */
   @Schema(name = "SchemaArtifactPage")
   static final class OfSchemaArtifacts extends ArtifactPage {
+    // Never set: the field only describes the page to the API description.
     @ArraySchema(schema = @Schema(implementation = SchemaArtifactDocument.class))
-    private List<JsonNode> artifacts;
+    private @Nullable List<JsonNode> artifacts;
 
     private OfSchemaArtifacts() {
-      super(List.of(), null, 0, 1, 0);
+      super(List.of(), "", 0, 1, 0);
     }
   }
 
   /** A page of template instances, for the API description. */
   @Schema(name = "InstanceArtifactPage")
   static final class OfInstances extends ArtifactPage {
+    // Never set: the field only describes the page to the API description.
     @ArraySchema(schema = @Schema(implementation = InstanceArtifactDocument.class))
-    private List<JsonNode> artifacts;
+    private @Nullable List<JsonNode> artifacts;
 
     private OfInstances() {
-      super(List.of(), null, 0, 1, 0);
+      super(List.of(), "", 0, 1, 0);
     }
   }
 }

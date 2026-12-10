@@ -58,12 +58,13 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import static com.fasterxml.jackson.databind.node.JsonNodeType.NULL;
+import org.jspecify.annotations.Nullable;
 
 public abstract class AbstractArtifactServerResource extends CedarMicroserviceResource {
 
   private static final Logger log = LoggerFactory.getLogger(AbstractArtifactServerResource.class);
 
-  protected static List<String> FIELD_NAMES_EXCLUSION_LIST;
+  protected static List<String> FIELD_NAMES_EXCLUSION_LIST = List.of();
 
   protected AbstractArtifactServerResource(CedarConfig cedarConfig) {
     super(cedarConfig);
@@ -96,7 +97,7 @@ public abstract class AbstractArtifactServerResource extends CedarMicroserviceRe
     }
   }
 
-  protected static List<String> getAndCheckFieldNames(Optional<String> fieldNames, boolean summary) throws CedarException {
+  protected static @Nullable List<String> getAndCheckFieldNames(Optional<String> fieldNames, boolean summary) throws CedarException {
     if (fieldNames != null && fieldNames.isPresent()) {
       if (summary) {
         // The two select the fields the listing carries in different ways, so a request naming both
@@ -488,7 +489,7 @@ public abstract class AbstractArtifactServerResource extends CedarMicroserviceRe
    * completion belongs to the YAML path alone.
    */
   protected CedarRequestBody artifactRequestBody(String requestBody, CedarResourceType resourceType,
-                                                 ArtifactYamlTranscoder.TemplateResolver templateResolver)
+                                                 ArtifactYamlTranscoder.@Nullable TemplateResolver templateResolver)
       throws CedarException {
     if (requestBody == null || requestBody.trim().isEmpty()) {
       return new HttpRequestEmptyBody();

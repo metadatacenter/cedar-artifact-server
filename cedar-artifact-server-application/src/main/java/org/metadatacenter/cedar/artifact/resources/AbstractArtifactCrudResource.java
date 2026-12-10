@@ -48,6 +48,7 @@ import java.util.Optional;
 import java.util.function.BiFunction;
 
 import static org.metadatacenter.rest.assertion.GenericAssertions.*;
+import org.jspecify.annotations.Nullable;
 
 public abstract class AbstractArtifactCrudResource extends AbstractArtifactServerResource {
 
@@ -77,7 +78,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
 
   protected abstract ArtifactWithRevision<JsonNode> createArtifactWithRevisionInService(JsonNode artifact) throws IOException;
 
-  protected abstract ArtifactWithRevision<JsonNode> findArtifactWithRevisionInService(String id) throws IOException;
+  protected abstract @Nullable ArtifactWithRevision<JsonNode> findArtifactWithRevisionInService(String id) throws IOException;
 
   protected abstract JsonNode updateArtifactInService(String id, JsonNode content, long expectedRevision) throws IOException,
       ArtifactServerResourceNotFoundException;
@@ -88,7 +89,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
   protected abstract void deleteArtifactInService(String id, long expectedRevision) throws IOException,
       ArtifactServerResourceNotFoundException;
 
-  protected abstract List<JsonNode> findAllArtifactsInService(Integer limit, Integer offset, List<String> fieldNames,
+  protected abstract List<JsonNode> findAllArtifactsInService(Integer limit, Integer offset, @Nullable List<String> fieldNames,
                                                               FieldNameInEx includeExclude) throws IOException;
 
   protected abstract long countArtifactsInService();
@@ -186,7 +187,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
    * altered or what they held. A child arriving with no identifier loses nothing and would only add noise,
    * since that is the ordinary path for a field added in the designer.
    */
-  private void logReplacedChildIdentifiers(List<ModelUtil.MintedChildId> minted, String artifactId) {
+  private void logReplacedChildIdentifiers(List<ModelUtil.MintedChildId> minted, @Nullable String artifactId) {
     for (ModelUtil.MintedChildId mint : minted) {
       if (mint.destroyedAValue()) {
         logger.warn("Replaced the identifier of child '{}' in {}: '{}' was not an absolute IRI, minted {}",
@@ -393,7 +394,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
    * provenance this write owns is stamped, and a property IRI is given to any child added during the
    * edit. {@code currentArtifact} is null when the write creates.
    */
-  private void assignWhatAWriteAssigns(JsonNode newArtifact, JsonNode currentArtifact, ProvenanceInfo pi,
+  private void assignWhatAWriteAssigns(JsonNode newArtifact, @Nullable JsonNode currentArtifact, ProvenanceInfo pi,
                                        CedarResourceType resourceType) throws CedarException {
     JsonSchemaTitleAndDescription.derive(newArtifact, resourceType);
     stampProvenanceForPut(newArtifact, currentArtifact, pi);
@@ -401,7 +402,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
   }
 
   /** The PUT's first validation, of the document as received and assigned; null when it is valid. */
-  private Response refuseInvalidReplacement(JsonNode newArtifact, boolean verbatim) throws CedarException {
+  private @Nullable Response refuseInvalidReplacement(JsonNode newArtifact, boolean verbatim) throws CedarException {
     ValidationReport validationReport = validateArtifact(newArtifact, verbatim);
     ValidationReportLog.write(logger, validationReport);
     if (validationReport.canSave()) {
@@ -557,7 +558,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
    * authenticated caller just as POST does. A replacement stamps only modification provenance;
    * {@link #updateOrCreateArtifactInDatabase} then restores its creation provenance from storage.
    */
-  protected void stampProvenanceForPut(JsonNode artifact, JsonNode currentArtifact, ProvenanceInfo pi) {
+  protected void stampProvenanceForPut(JsonNode artifact, @Nullable JsonNode currentArtifact, ProvenanceInfo pi) {
     if (currentArtifact == null) {
       provenanceUtil.addProvenanceInfo(artifact, pi);
     } else {
@@ -577,7 +578,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
    * second read here that found an artifact another writer had just inserted would let a verbatim write
    * create one.
    */
-  protected Response refuseVerbatimWriteWeCannotHonour(String artifactId, JsonNode currentArtifact) {
+  protected @Nullable Response refuseVerbatimWriteWeCannotHonour(String artifactId, @Nullable JsonNode currentArtifact) {
     if (ArtifactYamlTranscoder.isYaml(httpHeaders.getMediaType())) {
       return CedarResponse.badRequest()
           .id(artifactId)
@@ -603,7 +604,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
    * An ordinary write mints at every depth, so every depth is checked, and a nested child is reported by
    * its path through the elements that hold it.
    */
-  protected Response refuseVerbatimChildIdentifiers(JsonNode artifact, CedarResourceType resourceType) {
+  protected @Nullable Response refuseVerbatimChildIdentifiers(JsonNode artifact, CedarResourceType resourceType) {
     if (resourceType == CedarResourceType.INSTANCE) {
       List<String> unusableOccurrences = new ArrayList<>();
       artifact.fields().forEachRemaining(field -> {
@@ -677,14 +678,14 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
   protected Response updateOrCreateArtifactInDatabase(String id, JsonNode body, ProvenanceInfo pi,
                                                       CedarRequestContext c, CedarErrorKey notCreated,
                                                       CedarErrorKey notUpdated, boolean verbatim,
-                                                      JsonNode current, Long revision) throws CedarException {
+                                                      @Nullable JsonNode current, @Nullable Long revision) throws CedarException {
     return updateOrCreateArtifactInDatabase(id, body, pi, c, notCreated, notUpdated, verbatim, current, revision, false);
   }
 
   protected Response updateOrCreateArtifactInDatabase(String artifactId, JsonNode updatedArtifact, ProvenanceInfo pi,
                                                       CedarRequestContext c, CedarErrorKey notCreatedKey,
                                                       CedarErrorKey notUpdatedKey, boolean verbatim,
-                                                      JsonNode currentArtifact, Long currentRevision, boolean requireNoInstances)
+                                                      @Nullable JsonNode currentArtifact, @Nullable Long currentRevision, boolean requireNoInstances)
       throws CedarException {
     JsonNode outputArtifact = null;
     CreateOrUpdate createOrUpdate = null;
@@ -695,6 +696,8 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
         return refusal;
       }
       if (currentArtifact != null) {
+        if (currentRevision == null)
+          throw new IllegalStateException("The stored " + artifactLabel + " " + artifactId + " was read without its revision");
         createOrUpdate = CreateOrUpdate.UPDATE;
         // Browser assessments are advisory. Fence a changed child version against both stored
         // and in-flight instances at the actual write, including callers that skip the assessment.
@@ -755,7 +758,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
    * model refuses would otherwise reach storage through a request that was valid, which is what the
    * second validation exists to prevent.
    */
-  private Response normalizeForStorage(String artifactId, JsonNode updatedArtifact, JsonNode currentArtifact,
+  private @Nullable Response normalizeForStorage(String artifactId, JsonNode updatedArtifact, @Nullable JsonNode currentArtifact,
                                        ProvenanceInfo pi, boolean verbatim) throws CedarException {
     boolean creationProvenanceReplaced = false;
     if (currentArtifact != null && !verbatim) {
@@ -847,7 +850,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
         .build();
   }
 
-  protected Response enforceIfMatch(String ifMatch, long currentRevision, String artifactId) {
+  protected @Nullable Response enforceIfMatch(String ifMatch, long currentRevision, String artifactId) {
     if (RevisionPreconditionParser.isAbsent(ifMatch)) {
       return CedarResponse.preconditionRequired()
           .id(artifactId)
@@ -861,7 +864,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
     return movedOnResponse(artifactId, currentRevision);
   }
 
-  protected Response movedOnResponse(String artifactId, Long currentRevision) {
+  protected Response movedOnResponse(String artifactId, @Nullable Long currentRevision) {
     return CedarResponse.status(CedarResponseStatus.PRECONDITION_FAILED)
         .id(artifactId)
         .errorKey(CedarErrorKey.ARTIFACT_HAS_MOVED_ON)
@@ -898,7 +901,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
    * boundary. No normalizer is allowed to turn a valid request into an invalid
    * stored artifact.
    */
-  private Response refuseInvalidNormalizedArtifact(JsonNode artifact) throws CedarException {
+  private @Nullable Response refuseInvalidNormalizedArtifact(JsonNode artifact) throws CedarException {
     ValidationReport validationReport = validateArtifact(artifact, false);
     ValidationReportLog.write(logger, validationReport);
     if (validationReport.canSave()) {

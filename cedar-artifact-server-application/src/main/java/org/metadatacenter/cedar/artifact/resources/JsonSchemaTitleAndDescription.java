@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 import static org.metadatacenter.model.ModelNodeNames.JSON_SCHEMA_DESCRIPTION;
 import static org.metadatacenter.model.ModelNodeNames.JSON_SCHEMA_TITLE;
 import static org.metadatacenter.model.ModelNodeNames.SCHEMA_ORG_NAME;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The JSON Schema {@code title} and {@code description} of a schema artifact, made to follow its
@@ -63,28 +64,28 @@ public final class JsonSchemaTitleAndDescription {
   }
 
   public static String title(String name, CedarResourceType resourceType) {
-    return title(name, kindWord(resourceType));
+    return title(name, pairedKind(resourceType));
   }
 
   /** The description of an artifact whose previous description carried no signature. */
   public static String description(String name, CedarResourceType resourceType) {
-    return description(name, kindWord(resourceType), null);
+    return description(name, pairedKind(resourceType), null);
   }
 
   /** The description an artifact gets when it previously carried {@code previous}, which may be null. */
-  public static String description(String name, CedarResourceType resourceType, String previous) {
-    return description(name, kindWord(resourceType), previous);
+  public static String description(String name, CedarResourceType resourceType, @Nullable String previous) {
+    return description(name, pairedKind(resourceType), previous);
   }
 
   private static String title(String name, String kind) {
     return name + " " + kind + " schema";
   }
 
-  private static String description(String name, String kind, String previous) {
+  private static String description(String name, String kind, @Nullable String previous) {
     return title(name, kind) + " " + attribution(previous);
   }
 
-  private static String attribution(String previous) {
+  private static String attribution(@Nullable String previous) {
     if (previous != null) {
       Matcher signature = SIGNATURE.matcher(previous);
       if (signature.find()) {
@@ -98,7 +99,15 @@ public final class JsonSchemaTitleAndDescription {
    * The word the pair uses for the artifact's kind, or null for a kind that carries no pair. A static
    * field is a field here as everywhere else the resource types are concerned.
    */
-  private static String kindWord(CedarResourceType resourceType) {
+  /** The word for a kind that carries the pair. */
+  private static String pairedKind(CedarResourceType resourceType) {
+    String kind = kindWord(resourceType);
+    if (kind == null)
+      throw new IllegalArgumentException("A " + resourceType + " carries no JSON Schema title and description");
+    return kind;
+  }
+
+  private static @Nullable String kindWord(@Nullable CedarResourceType resourceType) {
     if (resourceType == null) {
       return null;
     }

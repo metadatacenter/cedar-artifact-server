@@ -5,7 +5,7 @@
   <parent>
     <groupId>org.metadatacenter</groupId>
     <artifactId>cedar-artifact-server</artifactId>
-    <version>3.0.3</version>
+    <version>3.0.4</version>
   </parent>
 
   <groupId>org.metadatacenter</groupId>
@@ -22,9 +22,19 @@
     <cedar.coverage.line.minimum>0.88</cedar.coverage.line.minimum>
     <!-- Branch coverage measured on 2026-10-26: 81.5%. The build fails below this floor. -->
     <cedar.coverage.branch.minimum>0.79</cedar.coverage.branch.minimum>
+    <!-- The opt-in -Pnullaway profile checks every package of the server, with JSpecify @Nullable
+         marking every value that may be absent. The packages of the artifact, validation and
+         microservice libraries are listed too. They are annotated the same way, so the server can rely
+         on what their declarations say. -->
+    <nullaway.annotated.packages>org.metadatacenter.cedar.artifact,org.metadatacenter.artifacts,org.metadatacenter.model.validation,${nullaway.microservice.libraries.packages}</nullaway.annotated.packages>
   </properties>
 
   <dependencies>
+
+    <dependency>
+      <groupId>org.jspecify</groupId>
+      <artifactId>jspecify</artifactId>
+    </dependency>
 
     <dependency>
       <groupId>org.metadatacenter</groupId>

@@ -44,6 +44,7 @@ import java.util.Optional;
 import static org.metadatacenter.constant.CedarPathParameters.PP_ID;
 import static org.metadatacenter.constant.CedarQueryParameters.*;
 import static org.metadatacenter.rest.assertion.GenericAssertions.*;
+import org.jspecify.annotations.Nullable;
 
 @Path("/templates")
 @Produces(MediaType.APPLICATION_JSON)
@@ -360,7 +361,7 @@ public class TemplatesResource extends AbstractArtifactCrudResource {
   }
 
   @Override
-  protected ArtifactWithRevision<JsonNode> findArtifactWithRevisionInService(String id) throws IOException {
+  protected @Nullable ArtifactWithRevision<JsonNode> findArtifactWithRevisionInService(String id) throws IOException {
     return templateService.findTemplateWithRevision(id);
   }
 
@@ -382,7 +383,7 @@ public class TemplatesResource extends AbstractArtifactCrudResource {
   }
 
   @Override
-  protected List<JsonNode> findAllArtifactsInService(Integer limit, Integer offset, List<String> fieldNames,
+  protected List<JsonNode> findAllArtifactsInService(Integer limit, Integer offset, @Nullable List<String> fieldNames,
                                                      FieldNameInEx includeExclude) throws IOException {
     return templateService.findAllTemplates(limit, offset, fieldNames, includeExclude);
   }
