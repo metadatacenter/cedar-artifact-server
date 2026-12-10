@@ -14,8 +14,8 @@ import static org.metadatacenter.model.ModelNodeNames.JSON_SCHEMA_DESCRIPTION;
 import static org.metadatacenter.model.ModelNodeNames.JSON_SCHEMA_TITLE;
 
 /**
- * The pair follows schema:name at every level of a schema artifact. The title is the canonical one, and the
- * description keeps the signature of whatever generated the document.
+ * The pair follows schema:name on the root of a schema artifact, leaving embedded children as sent.
+ * The title is the canonical one, and the description keeps the signature of whatever generated the document.
  */
 public class JsonSchemaTitleAndDescriptionTest {
 

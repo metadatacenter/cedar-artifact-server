@@ -41,9 +41,7 @@ public class TestConstants {
   // PRIVATE //
 
   /**
-   * The caller references the constants using Constants.EMPTY_STRING,
-   * and so on. Thus, the caller should be prevented from constructing objects of
-   * this class, by declaring this private constructor.
+   * Prevents instantiation of this constants utility class.
    */
   private TestConstants() {
     // This restricts instantiation

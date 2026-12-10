@@ -126,7 +126,7 @@ public class CreateResourceTest extends AbstractResourceCrudTest {
   public void createResourceUnauthorizedKeyTest(JsonNode sampleResource, CedarResourceType resourceType) {
     String url = TestUtil.getResourceUrlRoute(baseTestUrl, resourceType);
     String newAuthHeader = "apiKey " + NON_EXISTENT_API_KEY;
-    // Service invocation without unauthorized api key
+    // Service invocation with unauthorized api key
     Response response = testClient.target(url).request().header("Authorization", newAuthHeader).post(Entity.json
         (sampleResource));
     // Check HTTP response

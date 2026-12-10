@@ -50,7 +50,7 @@ public abstract class AbstractResourceCrudTest extends AbstractResourceTest {
     return findAllResponse.readEntity(JsonNode.class).get("totalCount").asInt();
   }
 
-  // Creates a artifact and then creates and instance and sets schema:isBasedOn to the artifact id
+  // For an instance, creates the template and sets schema:isBasedOn to the created template id
   protected JsonNode setSchemaIsBasedOn(JsonNode template, JsonNode instance, CedarResourceType resourceType) {
     if (resourceType.equals(CedarResourceType.INSTANCE)) {
       JsonNode createdTemplate = createResource(template, CedarResourceType.TEMPLATE);

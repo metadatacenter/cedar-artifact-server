@@ -77,10 +77,9 @@ public abstract class BaseServerTest {
     // so API-key authentication needs no live Neo4j (and no Keycloak)
     TestAuthUtil.installInMemoryUserService(TestUtil.getCedarConfig());
     authHeaderValue = TestAuthUtil.getTestUser1AuthHeader(TestUtil.getCedarConfig());
-    // Under jakarta ws.rs 3.0 the runtime resolves to Jersey, so build the client through
-    // Dropwizard's JerseyClientBuilder instead of the former RESTEasy client. A large per-route pool
-    // is required because many tests never read the response entity. reuseForks shares one JVM, so
-    // the client name must be unique per build to avoid a metrics-registry collision.
+    // A large per-route pool is required because many tests never read the response entity.
+    // reuseForks shares one JVM, so the client name must be unique per build to avoid a
+    // metrics-registry collision.
     JerseyClientConfiguration clientConfig = new JerseyClientConfiguration();
     clientConfig.setTimeout(Duration.milliseconds(DEFAULT_TIMEOUT));
     clientConfig.setConnectionTimeout(Duration.milliseconds(DEFAULT_TIMEOUT));

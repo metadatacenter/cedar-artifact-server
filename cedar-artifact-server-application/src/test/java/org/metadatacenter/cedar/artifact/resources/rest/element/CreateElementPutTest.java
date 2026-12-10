@@ -44,11 +44,6 @@ public class CreateElementPutTest extends AbstractRestTest {
                                    TestValueResourceIdGenerator idInURLGenerator,
                                    TestParameterValueGenerator<String> idInBodyGenerator) throws IOException {
     index++;
-//    if (index != 335) {
-//      return;
-//    } else {
-//      showTestDebug = true;
-//    }
     TestParameterArrayGenerator arrayGenerator = generator.getValue();
     String jsonFileName = js.getValue();
     CedarResourceType resourceType = rt.getValue();
