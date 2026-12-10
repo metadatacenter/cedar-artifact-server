@@ -14,7 +14,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.security.SecurityRequirementEntry;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.github.jsonldjava.core.JsonLdError;
 import org.metadatacenter.util.http.CedarError;
 import org.metadatacenter.util.artifact.InstanceArtifactDocument;
 import org.metadatacenter.config.CedarConfig;
@@ -28,6 +27,7 @@ import org.metadatacenter.exception.CedarProcessingException;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.request.OutputFormatType;
 import org.metadatacenter.model.request.OutputFormatTypeDetector;
+import org.metadatacenter.model.rdf.RdfConversionException;
 import org.metadatacenter.model.trimmer.JsonLdDocument;
 import org.metadatacenter.model.validation.report.CedarValidationReport;
 import org.metadatacenter.model.validation.report.ValidationReport;
@@ -573,7 +573,7 @@ public class TemplateInstancesResource extends AbstractArtifactCrudResource {
   private String getRdfString(JsonNode templateInstance) throws CedarException {
     try {
       return new JsonLdDocument(templateInstance).asRdf();
-    } catch (JsonLdError e) {
+    } catch (RdfConversionException e) {
       throw new CedarProcessingException("Error while converting the instance to RDF", e);
     }
   }
