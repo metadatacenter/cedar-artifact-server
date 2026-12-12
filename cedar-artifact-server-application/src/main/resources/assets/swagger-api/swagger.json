@@ -4100,8 +4100,8 @@
         "additionalProperties" : true,
         "description" : "An open CEDAR JSON-LD artifact: the identity and provenance keys that templates, elements, fields and instances all carry. Kind-specific keys are described by SchemaArtifactDocument and InstanceArtifactDocument; the authoritative definition of each kind is the CEDAR model's JSON Schema.",
         "externalDocs" : {
-          "description" : "The CEDAR template model",
-          "url" : "https://more.metadatacenter.org/tools-training/outreach/cedar-template-model"
+          "description" : "CEDAR JSON Schema Specification",
+          "url" : "https://metadatacenter.readthedocs.io/en/latest/json-schema-spec/"
         },
         "properties" : {
           "@context" : {
