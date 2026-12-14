@@ -510,7 +510,7 @@
             "type" : "boolean"
           }
         }, {
-          "description" : "Comma-separated list of fields to return, in place of the default selection. Ignored when `summary` is set.",
+          "description" : "Comma-separated list of fields to return, in place of the default selection. Each name is a dot-separated path whose segments are not empty and do not start with `$`, and no name may lie inside another. Refused with 400 together with `summary=true`.",
           "in" : "query",
           "name" : "field_names",
           "schema" : {
@@ -536,7 +536,7 @@
                 }
               }
             },
-            "description" : "The limit or offset is out of range, or field_names is combined with summary=true"
+            "description" : "The limit or offset is out of range, a field name can not be selected, or field_names is combined with summary=true"
           },
           "401" : {
             "content" : {
@@ -1401,7 +1401,7 @@
             "type" : "boolean"
           }
         }, {
-          "description" : "Comma-separated list of fields to return, in place of the default selection. Ignored when `summary` is set.",
+          "description" : "Comma-separated list of fields to return, in place of the default selection. Each name is a dot-separated path whose segments are not empty and do not start with `$`, and no name may lie inside another. Refused with 400 together with `summary=true`.",
           "in" : "query",
           "name" : "field_names",
           "schema" : {
@@ -1427,7 +1427,7 @@
                 }
               }
             },
-            "description" : "The limit or offset is out of range, or field_names is combined with summary=true"
+            "description" : "The limit or offset is out of range, a field name can not be selected, or field_names is combined with summary=true"
           },
           "401" : {
             "content" : {
@@ -2292,7 +2292,7 @@
             "type" : "boolean"
           }
         }, {
-          "description" : "Comma-separated list of fields to return, in place of the default selection. Ignored when `summary` is set.",
+          "description" : "Comma-separated list of fields to return, in place of the default selection. Each name is a dot-separated path whose segments are not empty and do not start with `$`, and no name may lie inside another. Refused with 400 together with `summary=true`.",
           "in" : "query",
           "name" : "field_names",
           "schema" : {
@@ -2318,7 +2318,7 @@
                 }
               }
             },
-            "description" : "The limit or offset is out of range, or field_names is combined with summary=true"
+            "description" : "The limit or offset is out of range, a field name can not be selected, or field_names is combined with summary=true"
           },
           "401" : {
             "content" : {
@@ -3225,7 +3225,7 @@
             "type" : "boolean"
           }
         }, {
-          "description" : "Comma-separated list of fields to return, in place of the default selection. Ignored when `summary` is set.",
+          "description" : "Comma-separated list of fields to return, in place of the default selection. Each name is a dot-separated path whose segments are not empty and do not start with `$`, and no name may lie inside another. Refused with 400 together with `summary=true`.",
           "in" : "query",
           "name" : "field_names",
           "schema" : {
@@ -3251,7 +3251,7 @@
                 }
               }
             },
-            "description" : "The limit or offset is out of range, or field_names is combined with summary=true"
+            "description" : "The limit or offset is out of range, a field name can not be selected, or field_names is combined with summary=true"
           },
           "401" : {
             "content" : {

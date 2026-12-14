@@ -69,7 +69,8 @@ final class ArtifactApiDocs {
   static final String SUMMARY = "Return only the summary fields configured for this artifact type.";
 
   static final String FIELD_NAMES = "Comma-separated list of fields to return, in place of the default "
-      + "selection. Ignored when `summary` is set.";
+      + "selection. Each name is a dot-separated path whose segments are not empty and do not start with `$`, "
+      + "and no name may lie inside another. Refused with 400 together with `summary=true`.";
 
   static final String BODY_FORMAT = "The body may be JSON or YAML, selected by the Content-Type header. "
       + "A YAML body must be the full or minimal form.";

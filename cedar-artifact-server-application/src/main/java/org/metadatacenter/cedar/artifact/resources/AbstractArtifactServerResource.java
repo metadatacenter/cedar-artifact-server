@@ -108,7 +108,43 @@ public abstract class AbstractArtifactServerResource extends CedarMicroserviceRe
             .parameter("field_names", fieldNames.get())
             .parameter("summary", true);
       } else if (fieldNames.get().length() > 0) {
-        return Arrays.asList(fieldNames.get().split(","));
+        List<String> names = Arrays.asList(fieldNames.get().split(","));
+        String refusal = fieldNameRefusal(names);
+        if (refusal != null) {
+          // MongoDB refuses these names in a projection, which used to surface as 500.
+          throw new CedarAssertionException(refusal)
+              .errorKey(CedarErrorKey.INVALID_INPUT)
+              .parameter("field_names", fieldNames.get());
+        }
+        return names;
+      }
+    }
+    return null;
+  }
+
+  /** Why MongoDB would refuse these field names as a projection, or null when it would accept them. */
+  static @Nullable String fieldNameRefusal(List<String> names) {
+    for (String name : names) {
+      if (name.isEmpty()) {
+        return "The parameter 'field_names' contains an empty field name";
+      }
+      if (name.indexOf('\0') >= 0) {
+        return "A field name in the parameter 'field_names' contains a null character";
+      }
+      for (String segment : name.split("\\.", -1)) {
+        if (segment.isEmpty()) {
+          return "The field name '" + name + "' in the parameter 'field_names' has an empty path segment";
+        }
+        if (segment.startsWith("$")) {
+          return "The field name '" + name + "' in the parameter 'field_names' has a path segment starting with '$'";
+        }
+      }
+    }
+    for (String name : names) {
+      for (String other : names) {
+        if (other.startsWith(name + ".")) {
+          return "The field names '" + name + "' and '" + other + "' in the parameter 'field_names' overlap";
+        }
       }
     }
     return null;

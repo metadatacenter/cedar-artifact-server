@@ -166,7 +166,7 @@ public class TemplateElementsResource extends AbstractArtifactCrudResource {
       @ApiResponse(responseCode = "200", description = "A page of template elements",
           content = @Content(mediaType = MediaType.APPLICATION_JSON,
               schema = @Schema(implementation = ArtifactPage.OfSchemaArtifacts.class))),
-      @ApiResponse(responseCode = "400", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "The limit or offset is out of range, or field_names is combined with summary=true"),
+      @ApiResponse(responseCode = "400", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "The limit or offset is out of range, a field name can not be selected, or field_names is combined with summary=true"),
       @ApiResponse(responseCode = "401", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Unauthorized"),
       @ApiResponse(responseCode = "403", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Forbidden"),
       @ApiResponse(responseCode = "500", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Internal server error")
