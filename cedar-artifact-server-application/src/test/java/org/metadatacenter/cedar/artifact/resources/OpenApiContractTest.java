@@ -6,6 +6,9 @@ import org.metadatacenter.util.json.JsonMapper;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -86,6 +89,63 @@ class OpenApiContractTest {
    * Every representation the route negotiates carries the same schema: JSON and YAML are two
    * serializations of one artifact, so a client generated from either describes the same document.
    */
+  @Test
+  void everyTypedIdentifierPublishesTheFormsTheServerResolves() throws IOException {
+    JsonNode spec = readSpec();
+    for (String path : new String[]{"/templates/{id}", "/template-elements/{id}", "/template-fields/{id}",
+        "/template-instances/{id}"}) {
+      for (String method : new String[]{"get", "put", "delete"}) {
+        JsonNode id = pathParameter(spec.path("paths").path(path).path(method), "id");
+        assertEquals(ArtifactApiDocs.ID_PATTERN, id.path("schema").path("pattern").asText(), method + " " + path);
+      }
+    }
+    Pattern pattern = Pattern.compile(ArtifactApiDocs.ID_PATTERN);
+    for (String accepted : new String[]{"8b6b4c9e-8d6f-4e2a-9b1c-2f0e5d3a7c41",
+        "https://repo.metadatacenter.org/templates/8b6b4c9e-8d6f-4e2a-9b1c-2f0e5d3a7c41",
+        "http://repo.metadatacenter.orgx/template-instances/8B6B4C9E-8D6F-4E2A-9B1C-2F0E5D3A7C41"}) {
+      assertTrue(pattern.matcher(accepted).matches(), accepted);
+    }
+    // Jetty answers a control character in the path with 400 before the request reaches a resource.
+    for (String refused : new String[]{"0", "", "templates", "ftp://example.org/x", "https://", "\u007f\u00a2",
+        "https://example.org/\u0007", "8b6b4c9e-8d6f-4e2a-9b1c-2f0e5d3a7c4"}) {
+      assertFalse(pattern.matcher(refused).matches(), refused);
+    }
+  }
+
+  @Test
+  void schemaArtifactsOfferOnlyTheRepresentationsTheyCanServe() throws IOException {
+    JsonNode spec = readSpec();
+    for (String path : new String[]{"/templates/{id}", "/template-elements/{id}", "/template-fields/{id}"}) {
+      JsonNode format = queryParameter(spec.path("paths").path(path).path("get"), "format");
+      assertEquals(List.of("jsonld", "json", "yaml"), enumValues(format), path);
+    }
+    JsonNode instanceFormat = queryParameter(spec.path("paths").path("/template-instances/{id}").path("get"), "format");
+    assertTrue(enumValues(instanceFormat).contains("rdf-nquad"), "an instance can be read as RDF N-Quads");
+  }
+
+  private static JsonNode pathParameter(JsonNode operation, String name) {
+    return parameter(operation, "path", name);
+  }
+
+  private static JsonNode queryParameter(JsonNode operation, String name) {
+    return parameter(operation, "query", name);
+  }
+
+  private static JsonNode parameter(JsonNode operation, String in, String name) {
+    for (JsonNode parameter : operation.path("parameters")) {
+      if (in.equals(parameter.path("in").asText()) && name.equals(parameter.path("name").asText())) {
+        return parameter;
+      }
+    }
+    throw new AssertionError("no " + in + " parameter " + name);
+  }
+
+  private static List<String> enumValues(JsonNode parameter) {
+    List<String> values = new ArrayList<>();
+    parameter.path("schema").path("enum").forEach(value -> values.add(value.asText()));
+    return values;
+  }
+
   private static void assertArtifactRoutes(JsonNode spec, String path, String schemaRef) {
     // The listing is a page in the body paging envelope, whose artifacts carry the same schema.
     String listingRef = spec.path("paths").path(path).path("get").path("responses").path("200")

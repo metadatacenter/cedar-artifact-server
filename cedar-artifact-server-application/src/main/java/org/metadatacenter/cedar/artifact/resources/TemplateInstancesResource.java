@@ -206,7 +206,8 @@ public class TemplateInstancesResource extends AbstractArtifactCrudResource {
       @ApiResponse(responseCode = "500", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Internal server error")
   })
   public Response findTemplateInstance(
-      @Parameter(description = "Instance identifier, as a bare UUID or a percent-encoded absolute IRI.", required = true)
+      @Parameter(description = "Instance identifier, as a bare UUID or a percent-encoded absolute IRI.", required = true,
+          schema = @Schema(type = "string", pattern = ArtifactApiDocs.ID_PATTERN))
       @PathParam(PP_ID) String id,
       @Parameter(description = "Output representation; overrides Accept. Unknown or repeated values return 400.",
           schema = @Schema(type = "string", allowableValues = {"jsonld", "json", "yaml", "rdf-nquad"}))
@@ -363,7 +364,8 @@ public class TemplateInstancesResource extends AbstractArtifactCrudResource {
       @ApiResponse(responseCode = "500", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Internal server error")
   })
   public Response updateTemplateInstance(
-      @Parameter(description = "Instance identifier, as a bare UUID or a percent-encoded absolute IRI.", required = true)
+      @Parameter(description = "Instance identifier, as a bare UUID or a percent-encoded absolute IRI.", required = true,
+          schema = @Schema(type = "string", pattern = ArtifactApiDocs.ID_PATTERN))
       @PathParam(PP_ID) String id,
       @Parameter(description = ArtifactApiDocs.COMPACT_ON_WRITE)
       @QueryParam(QP_COMPACT) Optional<Boolean> compactParam,
@@ -474,7 +476,8 @@ public class TemplateInstancesResource extends AbstractArtifactCrudResource {
       @ApiResponse(responseCode = "500", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Internal server error")
   })
   public Response deleteTemplateInstance(
-      @Parameter(description = "Instance identifier, as a bare UUID or a percent-encoded absolute IRI.", required = true)
+      @Parameter(description = "Instance identifier, as a bare UUID or a percent-encoded absolute IRI.", required = true,
+          schema = @Schema(type = "string", pattern = ArtifactApiDocs.ID_PATTERN))
       @PathParam(PP_ID) String id) throws CedarException {
     CedarRequestContext c = buildRequestContext();
     c.must(c.user()).be(LoggedIn);

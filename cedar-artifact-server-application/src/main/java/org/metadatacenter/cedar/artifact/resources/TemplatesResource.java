@@ -180,9 +180,8 @@ public class TemplatesResource extends AbstractArtifactCrudResource {
   @Timed
   @Path("/{id}")
   @Parameter(name = "format", in = io.swagger.v3.oas.annotations.enums.ParameterIn.QUERY,
-      description = "Output representation; overrides Accept. Unknown or repeated values return 400. "
-          + "RDF N-Quads is supported for instances only; schema artifacts return 406.",
-      schema = @Schema(type = "string", allowableValues = {"jsonld", "json", "yaml", "rdf-nquad"}))
+      description = ArtifactApiDocs.SCHEMA_READ_FORMAT,
+      schema = @Schema(type = "string", allowableValues = {"jsonld", "json", "yaml"}))
   @Produces({MediaType.APPLICATION_JSON, HttpConstants.CONTENT_TYPE_APPLICATION_YAML, "application/yaml"})
   @Operation(summary = "Get a template",
       description = "Get a template by identifier. " + ArtifactApiDocs.READ_FORMAT)
@@ -209,7 +208,8 @@ public class TemplatesResource extends AbstractArtifactCrudResource {
       @ApiResponse(responseCode = "500", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Internal server error")
   })
   public Response findTemplate(
-      @Parameter(description = "Artifact UUID on this typed route, or a percent-encoded full IRI.", required = true)
+      @Parameter(description = "Artifact UUID on this typed route, or a percent-encoded full IRI.", required = true,
+          schema = @Schema(type = "string", pattern = ArtifactApiDocs.ID_PATTERN))
       @PathParam(PP_ID) String id,
       @Parameter(description = ArtifactApiDocs.COMPACT_ON_READ)
       @QueryParam(QP_COMPACT) Optional<Boolean> compactParam) throws CedarException {
@@ -300,7 +300,8 @@ public class TemplatesResource extends AbstractArtifactCrudResource {
       @ApiResponse(responseCode = "500", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Internal server error")
   })
   public Response updateTemplate(
-      @Parameter(description = "Artifact UUID on this typed route, or a percent-encoded full IRI.", required = true)
+      @Parameter(description = "Artifact UUID on this typed route, or a percent-encoded full IRI.", required = true,
+          schema = @Schema(type = "string", pattern = ArtifactApiDocs.ID_PATTERN))
       @PathParam(PP_ID) String id,
       @Parameter(description = ArtifactApiDocs.COMPACT_ON_WRITE)
       @QueryParam(QP_COMPACT) Optional<Boolean> compactParam,
@@ -332,7 +333,8 @@ public class TemplatesResource extends AbstractArtifactCrudResource {
       @ApiResponse(responseCode = "500", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Internal server error")
   })
   public Response deleteTemplate(
-      @Parameter(description = "Artifact UUID on this typed route, or a percent-encoded full IRI.", required = true)
+      @Parameter(description = "Artifact UUID on this typed route, or a percent-encoded full IRI.", required = true,
+          schema = @Schema(type = "string", pattern = ArtifactApiDocs.ID_PATTERN))
       @PathParam(PP_ID) String id) throws CedarException {
     CedarRequestContext c = buildRequestContext();
     c.must(c.user()).be(LoggedIn);

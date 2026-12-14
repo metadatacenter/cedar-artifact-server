@@ -799,7 +799,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         } ],
         "responses" : {
@@ -888,12 +889,12 @@
         "description" : "Get a template element by identifier. Served as JSON or YAML, selected by the Accept header.",
         "operationId" : "findTemplateElement",
         "parameters" : [ {
-          "description" : "Output representation; overrides Accept. Unknown or repeated values return 400. RDF N-Quads is supported for instances only; schema artifacts return 406.",
+          "description" : "Output representation; overrides Accept. Unknown or repeated values return 400. `rdf-nquad` returns 406, since only instances have an RDF N-Quads representation.",
           "in" : "query",
           "name" : "format",
           "schema" : {
             "type" : "string",
-            "enum" : [ "jsonld", "json", "yaml", "rdf-nquad" ]
+            "enum" : [ "jsonld", "json", "yaml" ]
           }
         }, {
           "description" : "Artifact UUID on this typed route, or a percent-encoded full IRI.",
@@ -901,7 +902,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         }, {
           "description" : "Return the compact YAML form. It is a lossy read-time convenience, so it is accepted only on reads.",
@@ -1092,7 +1094,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         }, {
           "description" : "Not supported on writes, and rejected with 400. A write response always renders the full form, and the compact form can not be stored.",
@@ -1687,7 +1690,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         } ],
         "responses" : {
@@ -1776,12 +1780,12 @@
         "description" : "Get a template field by identifier. Served as JSON or YAML, selected by the Accept header.",
         "operationId" : "findTemplateField",
         "parameters" : [ {
-          "description" : "Output representation; overrides Accept. Unknown or repeated values return 400. RDF N-Quads is supported for instances only; schema artifacts return 406.",
+          "description" : "Output representation; overrides Accept. Unknown or repeated values return 400. `rdf-nquad` returns 406, since only instances have an RDF N-Quads representation.",
           "in" : "query",
           "name" : "format",
           "schema" : {
             "type" : "string",
-            "enum" : [ "jsonld", "json", "yaml", "rdf-nquad" ]
+            "enum" : [ "jsonld", "json", "yaml" ]
           }
         }, {
           "description" : "Artifact UUID on this typed route, or a percent-encoded full IRI.",
@@ -1789,7 +1793,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         }, {
           "description" : "Return the compact YAML form. It is a lossy read-time convenience, so it is accepted only on reads.",
@@ -1980,7 +1985,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         }, {
           "description" : "Not supported on writes, and rejected with 400. A write response always renders the full form, and the compact form can not be stored.",
@@ -2582,7 +2588,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         } ],
         "responses" : {
@@ -2676,7 +2683,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         }, {
           "description" : "Output representation; overrides Accept. Unknown or repeated values return 400.",
@@ -2910,7 +2918,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         }, {
           "description" : "Not supported on writes, and rejected with 400. A write response always renders the full form, and the compact form can not be stored.",
@@ -3505,7 +3514,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         } ],
         "responses" : {
@@ -3594,12 +3604,12 @@
         "description" : "Get a template by identifier. Served as JSON or YAML, selected by the Accept header.",
         "operationId" : "findTemplate",
         "parameters" : [ {
-          "description" : "Output representation; overrides Accept. Unknown or repeated values return 400. RDF N-Quads is supported for instances only; schema artifacts return 406.",
+          "description" : "Output representation; overrides Accept. Unknown or repeated values return 400. `rdf-nquad` returns 406, since only instances have an RDF N-Quads representation.",
           "in" : "query",
           "name" : "format",
           "schema" : {
             "type" : "string",
-            "enum" : [ "jsonld", "json", "yaml", "rdf-nquad" ]
+            "enum" : [ "jsonld", "json", "yaml" ]
           }
         }, {
           "description" : "Artifact UUID on this typed route, or a percent-encoded full IRI.",
@@ -3607,7 +3617,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         }, {
           "description" : "Return the compact YAML form. It is a lossy read-time convenience, so it is accepted only on reads.",
@@ -3798,7 +3809,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         }, {
           "description" : "Not supported on writes, and rejected with 400. A write response always renders the full form, and the compact form can not be stored.",
