@@ -28,7 +28,11 @@ import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import org.jspecify.annotations.Nullable;
+import org.metadatacenter.artifacts.model.core.fields.constraints.VersionSpec;
 import org.metadatacenter.artifacts.model.valueconstraint.ValueConstraintArtifact;
+import org.metadatacenter.artifacts.util.ControlledTermVersionFreezer;
+import org.metadatacenter.artifacts.util.StrictValueConstraintFreezer;
+import org.metadatacenter.cedar.util.dw.ratelimit.UserRateLimits;
 import org.metadatacenter.config.ArtifactRESTAPISummary;
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.constant.CustomHttpConstants;
@@ -49,6 +53,7 @@ import org.metadatacenter.server.RevisionPrecondition;
 import org.metadatacenter.server.dao.ArtifactRevisionConflictException;
 import org.metadatacenter.server.dao.ArtifactWithRevision;
 import org.metadatacenter.server.dao.PublishedArtifactImmutableException;
+import org.metadatacenter.server.dao.mongodb.ValueConstraintDocuments;
 import org.metadatacenter.server.model.provenance.ProvenanceInfo;
 import org.metadatacenter.server.security.model.auth.CedarPermission;
 import org.metadatacenter.server.service.FieldNameInEx;
@@ -64,9 +69,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.math.BigInteger;
 import java.net.URI;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.BiPredicate;
 
 import static org.metadatacenter.constant.CedarPathParameters.PP_ID;
 import static org.metadatacenter.constant.CedarQueryParameters.QP_COMPACT;
@@ -93,9 +103,17 @@ import static org.metadatacenter.rest.assertion.GenericAssertions.ValidUrl;
  * itself from JSON and from YAML. A create is always a new draft at {@code 0.0.1}. A replacement restates the
  * stored version, status and predecessor links, and a published revision can not be replaced.
  *
- * <p>Deletion and lifecycle changes are refused whatever the switch says, for the reasons
- * {@link ValueConstraintWriteGate} gives. Every route needs the internal service key, which the service filter
- * checks first, and the caller's value-constraint permission, which is checked before the switch.
+ * <p>The lifecycle changes only through two internal transitions, which the public resource server requests and
+ * {@link ValueConstraintWriteGate} admits. Publication is a conditional PUT on a draft. Its body must be the draft
+ * with the published status, a valid version and new terminology pins, and nothing else changed; the artifact
+ * library's {@link StrictValueConstraintFreezer} decides that before the server stamps provenance. A successor is a
+ * POST of a new draft whose {@code pav:previousVersion} names the exact identifier of a published revision with a
+ * lower version that has no successor yet. The server mints the successor's identity. A published revision is never
+ * replaced, restored or returned to draft.
+ *
+ * <p>Deletion and a direct change of predecessor links are refused whatever the switch says. Every route needs the
+ * internal service key, which the service filter checks first, and the caller's value-constraint permission, which
+ * is checked before the switch.
  */
 @Path("/value-constraints")
 @Produces(MediaType.APPLICATION_JSON)
@@ -120,6 +138,45 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
   /** The lifecycle a replacement must restate exactly as stored. */
   private static final List<String> LIFECYCLE_KEYS =
       List.of(PAV_VERSION, BIBO_STATUS, PAV_PREVIOUS_VERSION, PAV_DERIVED_FROM);
+
+  /** The predecessor links, which a publication restates exactly as the draft stores them. */
+  private static final List<String> LINK_KEYS = List.of(PAV_PREVIOUS_VERSION, PAV_DERIVED_FROM);
+
+  /**
+   * The top-level keys a publication may change or the server sets itself: the publication lifecycle and the
+   * provenance. Every other value the draft stores must reappear unchanged in the publication.
+   */
+  private static final Set<String> PUBLICATION_MANAGED_KEYS = Set.of(BIBO_STATUS, PAV_VERSION, "pav:createdOn",
+      "pav:createdBy", "pav:lastUpdatedOn", "oslc:modifiedBy", "_id");
+
+  /**
+   * A resolver that resolves nothing. Given to the strict freezer on a publication that is already frozen, it makes
+   * the freezer refuse any term left unpinned instead of pinning it here, where no terminology service is consulted.
+   */
+  private static final ControlledTermVersionFreezer.VersionResolver NO_RESOLUTION =
+      new ControlledTermVersionFreezer.VersionResolver() {
+        @Override
+        public Optional<VersionSpec> currentVersionByAcronym(String acronym) {
+          return Optional.empty();
+        }
+
+        @Override
+        public Optional<VersionSpec> currentVersionByClassUri(URI classUri) {
+          return Optional.empty();
+        }
+
+        @Override
+        public Optional<VersionSpec> currentVersionByValueSetCollection(String vsCollection) {
+          return Optional.empty();
+        }
+      };
+
+  /**
+   * The release check this server applies to a pin. The publisher's strict freeze verified every release against
+   * the terminology service before it sent the publication, and this server has no terminology client of its own.
+   * The check here proves only that nothing is left floating and that no stored pin changed.
+   */
+  private static final BiPredicate<String, String> RELEASES_VERIFIED_BY_PUBLISHER = (acronym, versionId) -> true;
 
   private static final String YAML = HttpConstants.CONTENT_TYPE_APPLICATION_YAML;
   private static final String YAML_ALIAS = "application/yaml";
@@ -392,11 +449,18 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
     CedarRequestContext c = buildRequestContext();
     c.must(c.user()).be(LoggedIn);
     c.must(c.user()).have(CedarPermission.VALUE_CONSTRAINT_CREATE);
+    ValueConstraintWriteGate.TransitionRequest transition = transitionRequest("POST");
+    if (transition.refusal() != null) {
+      return transitionRefusal(transition.refusal(), CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED, null);
+    }
     Response refusal = refuseWhenWritesDisabled(CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED);
     if (refusal != null) {
       return refusal;
     }
     rejectCompactOnWriteOperations(compactParam);
+    if (transition.transition() == ValueConstraintWriteGate.Transition.SUCCESSOR) {
+      return createSuccessor(c, requestBody);
+    }
 
     ObjectNode document;
     try {
@@ -508,6 +572,14 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
     c.must(c.user()).be(LoggedIn);
     id = linkedDataUtil.resolveResourceId(CedarResourceType.VALUE_CONSTRAINT, id);
     c.must(id).be(ValidUrl);
+    ValueConstraintWriteGate.TransitionRequest transition = transitionRequest("PUT");
+    if (!transition.ordinary()) {
+      c.must(c.user()).have(CedarPermission.VALUE_CONSTRAINT_UPDATE);
+      if (transition.refusal() != null) {
+        return transitionRefusal(transition.refusal(), CedarErrorKey.VALUE_CONSTRAINT_NOT_UPDATED, id);
+      }
+      return publishValueConstraint(c, id, compactParam, verbatimParam, requestBody);
+    }
 
     ArtifactWithRevision<JsonNode> snapshot;
     try {
@@ -537,12 +609,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
     }
     rejectCompactOnWriteOperations(compactParam);
     if (verbatimParam.orElse(false)) {
-      return CedarResponse.badRequest()
-          .id(id)
-          .errorKey(CedarErrorKey.VERBATIM_WRITE_REFUSED)
-          .message("A value constraint is always stored as the artifact library renders it, so a verbatim write is "
-              + "not supported")
-          .build();
+      return verbatimRefusal(id);
     }
 
     JsonNode current = snapshot.content();
@@ -632,6 +699,518 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
         "");
   }
 
+  // ---------------------------------------------------------------------------------------------- transitions
+
+  /**
+   * Publishes a draft. The request is a trusted transition whose If-Match names the draft's current revision and
+   * whose JSON body is the draft as the publisher froze it: the published status, a version no lower than the
+   * draft's and above its predecessor's, a pin for every term the draft left floating, and nothing else changed.
+   * The body is judged as sent, before the server stamps provenance, and the rendering is judged again before it is
+   * stored. The store replaces the draft only if the revision is still the one named and still a draft.
+   */
+  private Response publishValueConstraint(CedarRequestContext c, String id, Optional<Boolean> compactParam,
+                                          Optional<Boolean> verbatimParam, String requestBody)
+      throws CedarException {
+    CedarErrorKey errorKey = CedarErrorKey.VALUE_CONSTRAINT_NOT_UPDATED;
+    Response refusal = refuseWhenWritesDisabled(errorKey);
+    if (refusal != null) {
+      return refusal;
+    }
+    rejectCompactOnWriteOperations(compactParam);
+    if (verbatimParam.orElse(false)) {
+      return verbatimRefusal(id);
+    }
+    refusal = refuseNonJsonTransitionBody(errorKey, id);
+    if (refusal != null) {
+      return refusal;
+    }
+
+    ArtifactWithRevision<JsonNode> snapshot;
+    try {
+      snapshot = valueConstraintService.findValueConstraintWithRevision(id);
+    } catch (IOException e) {
+      throw new CedarProcessingException(e);
+    }
+    if (snapshot == null) {
+      return notFound(id);
+    }
+    JsonNode current = snapshot.content();
+    MongoUtils.removeIdField(current);
+    long currentRevision = snapshot.revision();
+    if (PUBLISHED_STATUS.equals(current.path(BIBO_STATUS).asText(null))) {
+      return alreadyPublished(id, current, currentRevision);
+    }
+    if (!DRAFT_STATUS.equals(current.path(BIBO_STATUS).asText(null))) {
+      return transitionBodyRefusal(errorKey, id, "draftRequired", BIBO_STATUS,
+          "Only a stored draft can be published");
+    }
+    Response preconditionFailure = enforceIfMatch(c.getIfMatchHeader(), currentRevision, id);
+    if (preconditionFailure != null) {
+      return preconditionFailure;
+    }
+
+    ObjectNode document;
+    try {
+      document = parseBody(requestBody);
+    } catch (ValueConstraintCodec.InvalidValueConstraintException e) {
+      return invalidDocument(errorKey, id, e);
+    }
+    enforceMandatoryFieldsInPut(id, document, CedarResourceType.VALUE_CONSTRAINT, errorKey);
+    refusal = refusePublicationLifecycle(id, document, current);
+    if (refusal == null) {
+      refusal = refuseUnfrozenPublication(id, document, current);
+    }
+    if (refusal != null) {
+      return refusal;
+    }
+
+    ProvenanceInfo pi = provenanceUtil.build(c.requireCedarUser());
+    provenanceUtil.patchProvenanceInfo(document, pi);
+    provenanceUtil.preserveCreationProvenance(document, current);
+
+    ObjectNode canonical;
+    try {
+      canonical = prepare(document, errorKey, id);
+    } catch (Refused e) {
+      return e.response;
+    }
+    if (!id.equals(canonical.path(LinkedData.ID).asText())
+        || !PUBLISHED_STATUS.equals(canonical.path(BIBO_STATUS).asText(null))
+        || !document.path(PAV_VERSION).equals(canonical.path(PAV_VERSION))
+        || refuseLinkChange(errorKey, id, canonical, current) != null
+        || !isFrozenPublication(current, canonical)) {
+      throw new IllegalStateException("The rendering of a value constraint publication changed its identity, "
+          + "lifecycle or content");
+    }
+
+    try {
+      valueConstraintService.updateValueConstraint(id, canonical.deepCopy(), currentRevision);
+    } catch (PublishedArtifactImmutableException e) {
+      return publishedSinceRead(id);
+    } catch (ArtifactRevisionConflictException e) {
+      return movedOnSinceRead(id);
+    } catch (ArtifactServerResourceNotFoundException e) {
+      return disappearedDuringConditionalUpdate(id);
+    } catch (IllegalArgumentException e) {
+      return storeRefusal(errorKey, id, e);
+    } catch (IOException e) {
+      return CedarResponse.internalServerError()
+          .id(id)
+          .errorKey(errorKey)
+          .message("The value constraint can not be published")
+          .exception(e)
+          .build();
+    }
+    return negotiateWriteResponse(CedarResponse.ok()
+        .header(HttpHeaders.ETAG, etag(currentRevision + 1L))
+        .header(CustomHttpConstants.HEADER_CEDAR_VALIDATION_STATUS, CedarValidationReport.IS_VALID)
+        .entity(canonical)
+        .build());
+  }
+
+  /**
+   * Creates a successor draft. The request is a trusted transition whose JSON body states no identifier, the draft
+   * status or none, a version, and a {@code pav:previousVersion} naming the exact identifier of a published
+   * revision. The version must be above the predecessor's, and the predecessor must have no successor yet. The
+   * server mints a fresh identity, so the successor never shares one with its predecessor.
+   */
+  private Response createSuccessor(CedarRequestContext c, String requestBody) throws CedarException {
+    CedarErrorKey errorKey = CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED;
+    Response refusal = refuseNonJsonTransitionBody(errorKey, null);
+    if (refusal != null) {
+      return refusal;
+    }
+    ObjectNode document;
+    try {
+      document = parseBody(requestBody);
+    } catch (ValueConstraintCodec.InvalidValueConstraintException e) {
+      return invalidDocument(errorKey, null, e);
+    }
+    enforceMandatoryNullOrMissingId(document, CedarResourceType.VALUE_CONSTRAINT, errorKey);
+
+    JsonNode status = document.get(BIBO_STATUS);
+    if (isAbsent(status)) {
+      document.put(BIBO_STATUS, DRAFT_STATUS);
+    } else if (!status.isTextual() || !DRAFT_STATUS.equals(status.textValue())) {
+      return transitionBodyRefusal(errorKey, null, "publicationRefused", BIBO_STATUS,
+          "A successor is a draft. It is published by the publication transition.");
+    }
+    if (!isAbsent(document.get(PAV_DERIVED_FROM))) {
+      return transitionBodyRefusal(errorKey, null, "lifecycleLinkRefused", PAV_DERIVED_FROM,
+          "A successor follows its predecessor through " + PAV_PREVIOUS_VERSION + " only, so it has no "
+              + PAV_DERIVED_FROM);
+    }
+    JsonNode version = document.get(PAV_VERSION);
+    if (isAbsent(version)) {
+      return transitionBodyRefusal(errorKey, null, "successorVersionRequired", PAV_VERSION,
+          "A successor states its own version, above its predecessor's");
+    }
+    if (!version.isTextual() || !ValueConstraintDocuments.isScalarVersion(version.textValue())) {
+      return transitionBodyRefusal(errorKey, null, "invalidVersion", PAV_VERSION,
+          "A version is three dot-separated numbers, such as 1.2.2, not " + version);
+    }
+    JsonNode previous = document.get(PAV_PREVIOUS_VERSION);
+    if (isAbsent(previous) || !previous.isTextual()) {
+      return transitionBodyRefusal(errorKey, null, "predecessorRequired", PAV_PREVIOUS_VERSION,
+          "A successor names the exact identifier of its published predecessor in " + PAV_PREVIOUS_VERSION);
+    }
+    String previousId = previous.textValue();
+    refusal = refusePredecessor(errorKey, null, previousId, version.textValue(), null);
+    if (refusal != null) {
+      return refusal;
+    }
+
+    ProvenanceInfo pi = provenanceUtil.build(c.requireCedarUser());
+    provenanceUtil.addProvenanceInfo(document, pi);
+    String id = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.VALUE_CONSTRAINT);
+    if (id.equals(previousId)) {
+      throw new IllegalStateException("A minted value-constraint identifier repeated an existing one");
+    }
+    document.put(LinkedData.ID, id);
+
+    ObjectNode canonical;
+    try {
+      canonical = prepare(document, errorKey, id);
+    } catch (Refused e) {
+      return e.response;
+    }
+    if (!id.equals(canonical.path(LinkedData.ID).asText())
+        || !DRAFT_STATUS.equals(canonical.path(BIBO_STATUS).asText(null))
+        || !version.equals(canonical.get(PAV_VERSION))
+        || !previous.equals(canonical.get(PAV_PREVIOUS_VERSION))
+        || !isAbsent(canonical.get(PAV_DERIVED_FROM))) {
+      throw new IllegalStateException("The rendering of a successor value constraint changed its identity or "
+          + "lifecycle");
+    }
+
+    ArtifactWithRevision<JsonNode> created;
+    try {
+      created = valueConstraintService.createValueConstraintWithRevision(canonical.deepCopy());
+    } catch (ArtifactRevisionConflictException e) {
+      return movedOnResponse(id, null);
+    } catch (IllegalArgumentException e) {
+      return storeRefusal(errorKey, id, e);
+    } catch (IOException e) {
+      return CedarResponse.internalServerError()
+          .errorKey(errorKey)
+          .message("The successor value constraint can not be created")
+          .exception(e)
+          .build();
+    }
+    JsonNode stored = created.content();
+    MongoUtils.removeIdField(stored);
+    URI location = CedarUrlUtil.getIdURI(uriInfo,
+        linkedDataUtil.resourcePathId(CedarResourceType.VALUE_CONSTRAINT, id));
+    return negotiateWriteResponse(CedarResponse.created(location)
+        .header(HttpHeaders.ETAG, etag(created.revision()))
+        .header(CustomHttpConstants.HEADER_CEDAR_VALIDATION_STATUS, CedarValidationReport.IS_VALID)
+        .entity(stored)
+        .build());
+  }
+
+  /** What the write asks for, from every value of the transition parameter and the service filter's verdict. */
+  private ValueConstraintWriteGate.TransitionRequest transitionRequest(String method) {
+    List<String> values = uriInfo == null ? null
+        : uriInfo.getQueryParameters().get(ValueConstraintWriteGate.TRANSITION_PARAMETER);
+    return ValueConstraintWriteGate.transition(method, values, verifiedInternalService());
+  }
+
+  /**
+   * Whether the internal service filter authenticated this request. The filter refuses every other request before
+   * it reaches a resource; checking its mark again keeps a transition closed if a route is ever exempted.
+   */
+  private boolean verifiedInternalService() {
+    return request != null
+        && Boolean.TRUE.equals(request.getAttribute(UserRateLimits.VERIFIED_INTERNAL_SERVICE));
+  }
+
+  private static Response transitionRefusal(ValueConstraintWriteGate.Refusal refusal, CedarErrorKey errorKey,
+                                            @Nullable String id) {
+    CedarResponse.CedarResponseBuilder builder =
+        refusal == ValueConstraintWriteGate.Refusal.TRUSTED_SERVICE_REQUIRED
+            ? CedarResponse.forbidden() : CedarResponse.badRequest();
+    return builder
+        .id(id)
+        .errorKey(errorKey)
+        .parameter("reason", refusal.code())
+        .parameter("path", ValueConstraintWriteGate.TRANSITION_PARAMETER)
+        .message(refusal.message())
+        .build();
+  }
+
+  /** 415 unless the body is JSON: the publisher sends a transition as JSON, the form the store keeps. */
+  private @Nullable Response refuseNonJsonTransitionBody(CedarErrorKey errorKey, @Nullable String id) {
+    MediaType bodyType = httpHeaders == null ? null : httpHeaders.getMediaType();
+    if (bodyType != null && bodyType.isCompatible(MediaType.APPLICATION_JSON_TYPE)
+        && !ArtifactYamlTranscoder.isYaml(bodyType)) {
+      return null;
+    }
+    return CedarResponse.unsupportedMediaType()
+        .id(id)
+        .errorKey(errorKey)
+        .parameter("reason", "jsonBodyRequired")
+        .parameter("allowed media types", MediaType.APPLICATION_JSON)
+        .message("A lifecycle transition carries a JSON body")
+        .build();
+  }
+
+  /**
+   * Refuses a publication whose lifecycle is not the draft's published revision: a status other than published, a
+   * version that is not scalar or is below the draft's, changed predecessor links, or a version not above a
+   * predecessor that is still published.
+   */
+  private @Nullable Response refusePublicationLifecycle(String id, ObjectNode document, JsonNode current)
+      throws CedarException {
+    CedarErrorKey errorKey = CedarErrorKey.VALUE_CONSTRAINT_NOT_UPDATED;
+    JsonNode status = document.get(BIBO_STATUS);
+    if (status == null || !status.isTextual() || !PUBLISHED_STATUS.equals(status.textValue())) {
+      return transitionBodyRefusal(errorKey, id, "publishedStatusRequired", BIBO_STATUS,
+          "A publication states the status " + PUBLISHED_STATUS);
+    }
+    JsonNode version = document.get(PAV_VERSION);
+    if (version == null || !version.isTextual() || !ValueConstraintDocuments.isScalarVersion(version.textValue())) {
+      return transitionBodyRefusal(errorKey, id, "invalidVersion", PAV_VERSION,
+          "A version is three dot-separated numbers, such as 1.2.2, not " + version);
+    }
+    String draftVersion = current.path(PAV_VERSION).asText(null);
+    if (ValueConstraintDocuments.isScalarVersion(draftVersion)
+        && compareVersions(version.textValue(), draftVersion) < 0) {
+      return transitionBodyRefusal(errorKey, id, "versionBelowDraft", PAV_VERSION,
+          "A publication can not lower the draft's version " + draftVersion + " to " + version.textValue());
+    }
+    Response refusal = refuseLinkChange(errorKey, id, document, current);
+    if (refusal != null) {
+      return refusal;
+    }
+    JsonNode previous = current.get(PAV_PREVIOUS_VERSION);
+    if (!isAbsent(previous)) {
+      return refusePredecessor(errorKey, id, previous.asText(), version.textValue(), id);
+    }
+    return null;
+  }
+
+  /** Refuses a document whose predecessor links differ from the stored draft's. */
+  private static @Nullable Response refuseLinkChange(CedarErrorKey errorKey, String id, JsonNode document,
+                                                     JsonNode current) {
+    for (String key : LINK_KEYS) {
+      JsonNode stated = document.get(key);
+      JsonNode stored = current.get(key);
+      boolean same = isAbsent(stated) ? isAbsent(stored) : stated.equals(stored);
+      if (!same) {
+        return transitionBodyRefusal(errorKey, id, "lifecycleLinkChanged", key,
+            "A publication restates " + key + " as the draft stores it: "
+                + (isAbsent(stored) ? "(none)" : stored.toString()));
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Refuses a predecessor that is not the exact identifier of a stored, published value constraint with a version
+   * below {@code version}. A new successor, which {@code successorId} null marks, also needs a predecessor with no
+   * successor yet; a draft that already follows the predecessor is excluded by its own identifier.
+   */
+  private @Nullable Response refusePredecessor(CedarErrorKey errorKey, @Nullable String id, String previousId,
+                                               String version, @Nullable String successorId)
+      throws CedarException {
+    if (!ValueConstraintDocuments.isValueConstraintIri(previousId)) {
+      return transitionBodyRefusal(errorKey, id, "predecessorInvalid", PAV_PREVIOUS_VERSION,
+          "The predecessor must be named by its full value-constraint identifier");
+    }
+    ArtifactWithRevision<JsonNode> predecessor;
+    try {
+      predecessor = valueConstraintService.findValueConstraintWithRevision(previousId);
+    } catch (IOException e) {
+      throw new CedarProcessingException(e);
+    }
+    if (predecessor == null || !previousId.equals(predecessor.content().path(LinkedData.ID).asText(null))) {
+      return transitionBodyRefusal(errorKey, id, "predecessorNotFound", PAV_PREVIOUS_VERSION,
+          "No value constraint has the identifier " + previousId);
+    }
+    JsonNode stored = predecessor.content();
+    if (!PUBLISHED_STATUS.equals(stored.path(BIBO_STATUS).asText(null))) {
+      return transitionBodyRefusal(errorKey, id, "predecessorNotPublished", PAV_PREVIOUS_VERSION,
+          "Only a published revision can have a successor, and " + previousId + " is a draft");
+    }
+    String predecessorVersion = stored.path(PAV_VERSION).asText(null);
+    if (!ValueConstraintDocuments.isScalarVersion(predecessorVersion)
+        || compareVersions(version, predecessorVersion) <= 0) {
+      return transitionBodyRefusal(errorKey, id, "versionNotAbovePredecessor", PAV_VERSION,
+          "The version " + version + " must be above the predecessor's version " + predecessorVersion);
+    }
+    if (successorId == null) {
+      boolean exists;
+      try {
+        exists = valueConstraintService.hasSuccessor(previousId);
+      } catch (IOException e) {
+        throw new CedarProcessingException(e);
+      }
+      if (exists) {
+        return CedarResponse.conflict()
+            .id(id)
+            .errorKey(errorKey)
+            .parameter("reason", "successorExists")
+            .parameter("path", "/" + PAV_PREVIOUS_VERSION)
+            .message("The value constraint " + previousId + " already has a successor")
+            .build();
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Refuses a publication that is not the draft frozen. Three checks apply, in order. Every value the draft stores,
+   * other than the publication lifecycle and provenance, must reappear unchanged, so no stored pin or rule changes.
+   * The artifact library must judge the body a frozen publication of the draft, which admits only new version pins.
+   * The strict freezer, given no way to resolve a release, must find nothing left floating.
+   */
+  private static @Nullable Response refuseUnfrozenPublication(String id, ObjectNode document, JsonNode current) {
+    CedarErrorKey errorKey = CedarErrorKey.VALUE_CONSTRAINT_NOT_UPDATED;
+    String changed = firstChange(current, document, "", true);
+    if (changed != null) {
+      return transitionBodyRefusal(errorKey, id, "existingContentChanged", changed.isEmpty() ? "" : changed.substring(1),
+          "A publication changes nothing the draft stores except its status and version. It may only add "
+              + "terminology pins, and the value at " + (changed.isEmpty() ? "/" : changed) + " differs.");
+    }
+    if (!isFrozenPublication(current, document)) {
+      return transitionBodyRefusal(errorKey, id, "notAFrozenPublication", "",
+          "The body is not the draft with its publication lifecycle and new terminology pins only");
+    }
+    ObjectNode probe = document.deepCopy();
+    try {
+      StrictValueConstraintFreezer.freeze(probe, NO_RESOLUTION, RELEASES_VERIFIED_BY_PUBLISHER);
+    } catch (IllegalStateException e) {
+      return transitionBodyRefusal(errorKey, id, "unpinnedTerminology", "_valueConstraints",
+          "Every ontology, branch, class and value set must be pinned to a release before publication: "
+              + e.getMessage());
+    }
+    if (!probe.equals(document)) {
+      return transitionBodyRefusal(errorKey, id, "unpinnedTerminology", "_valueConstraints",
+          "Every ontology, branch, class and value set must be pinned to a release before publication");
+    }
+    return null;
+  }
+
+  /** The library's verdict, with a document it can not judge counted as not frozen. */
+  private static boolean isFrozenPublication(JsonNode currentDraft, JsonNode candidate) {
+    try {
+      return StrictValueConstraintFreezer.isFrozenPublication(currentDraft, candidate);
+    } catch (RuntimeException e) {
+      logger.warn("The artifact library could not compare a publication with its draft: {}", e.getMessage());
+      return false;
+    }
+  }
+
+  /**
+   * The JSON pointer of the first value {@code stored} holds that {@code candidate} does not hold unchanged, or
+   * null when there is none. A null or absent stored value counts as absent and may be filled; an object may gain
+   * keys; an array keeps its length. At the top level the publication lifecycle and provenance are skipped.
+   */
+  static @Nullable String firstChange(JsonNode stored, @Nullable JsonNode candidate, String path, boolean root) {
+    if (stored.isNull()) {
+      return null;
+    }
+    if (candidate == null || candidate.isNull()) {
+      return path;
+    }
+    if (stored.isObject()) {
+      if (!candidate.isObject()) {
+        return path;
+      }
+      for (Iterator<Map.Entry<String, JsonNode>> it = stored.fields(); it.hasNext(); ) {
+        Map.Entry<String, JsonNode> entry = it.next();
+        if (root && PUBLICATION_MANAGED_KEYS.contains(entry.getKey())) {
+          continue;
+        }
+        String change = firstChange(entry.getValue(), candidate.get(entry.getKey()),
+            path + "/" + entry.getKey().replace("~", "~0").replace("/", "~1"), false);
+        if (change != null) {
+          return change;
+        }
+      }
+      return null;
+    }
+    if (stored.isArray()) {
+      if (!candidate.isArray() || candidate.size() != stored.size()) {
+        return path;
+      }
+      for (int i = 0; i < stored.size(); i++) {
+        String change = firstChange(stored.get(i), candidate.get(i), path + "/" + i, false);
+        if (change != null) {
+          return change;
+        }
+      }
+      return null;
+    }
+    return stored.equals(candidate) ? null : path;
+  }
+
+  /** Compares two scalar versions numerically, part by part. */
+  static int compareVersions(String a, String b) {
+    String[] left = a.split("\\.");
+    String[] right = b.split("\\.");
+    for (int i = 0; i < 3; i++) {
+      int comparison = new BigInteger(left[i]).compareTo(new BigInteger(right[i]));
+      if (comparison != 0) {
+        return comparison;
+      }
+    }
+    return 0;
+  }
+
+  private static Response transitionBodyRefusal(CedarErrorKey errorKey, @Nullable String id, String reason,
+                                                String key, String message) {
+    return CedarResponse.badRequest()
+        .id(id)
+        .errorKey(errorKey)
+        .parameter("reason", reason)
+        .parameter("path", "/" + key)
+        .message(message)
+        .build();
+  }
+
+  /**
+   * The refusal of a publication of a revision that is already published. It names the published version and
+   * carries the revision's ETag, so a publisher whose earlier attempt stored the publication but failed afterwards,
+   * for instance in its graph update, can recognise the outcome and repair its own records. The published revision
+   * itself is never replaced or returned to draft.
+   */
+  private Response alreadyPublished(String id, JsonNode current, long revision) {
+    return CedarResponse.badRequest()
+        .id(id)
+        .header(HttpHeaders.ETAG, etag(revision))
+        .errorKey(CedarErrorKey.PUBLISHED_ARTIFACT_CAN_NOT_BE_CHANGED)
+        .parameter("reason", "alreadyPublished")
+        .parameter("version", current.path(PAV_VERSION).asText(null))
+        .message("The value constraint revision is already published and can not be changed. A publisher whose "
+            + "earlier attempt may have succeeded reads this revision to reconcile its own records.")
+        .build();
+  }
+
+  /** The refusal of a publication that another writer completed between the read and the store's replacement. */
+  private Response publishedSinceRead(String id) {
+    try {
+      ArtifactWithRevision<JsonNode> current = valueConstraintService.findValueConstraintWithRevision(id);
+      if (current != null) {
+        JsonNode content = current.content();
+        MongoUtils.removeIdField(content);
+        return alreadyPublished(id, content, current.revision());
+      }
+    } catch (IOException | RuntimeException e) {
+      logger.warn("Could not read {} after the store refused to publish it", id, e);
+    }
+    return publishedRefusal(id);
+  }
+
+  private static Response verbatimRefusal(String id) {
+    return CedarResponse.badRequest()
+        .id(id)
+        .errorKey(CedarErrorKey.VERBATIM_WRITE_REFUSED)
+        .message("A value constraint is always stored as the artifact library renders it, so a verbatim write is "
+            + "not supported")
+        .build();
+  }
+
   // ---------------------------------------------------------------------------------------------- write steps
 
   /** 405 when the deployment has not enabled definition writes. Called only after authorization. */
@@ -683,14 +1262,13 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
       document.put(BIBO_STATUS, DRAFT_STATUS);
     } else if (!status.isTextual() || !DRAFT_STATUS.equals(status.textValue())) {
       return lifecycleRefusal("publicationRefused", BIBO_STATUS,
-          "A new value constraint is a draft. Publication is a separate lifecycle operation, which this server "
-              + "does not perform yet.");
+          "A new value constraint is a draft. It is published by the separate publication transition.");
     }
     for (String link : List.of(PAV_PREVIOUS_VERSION, PAV_DERIVED_FROM)) {
       if (!isAbsent(document.get(link))) {
         return lifecycleRefusal("lifecycleLinkRefused", link,
             "A new value constraint starts its own series, so it has no " + link + ". A successor draft is "
-                + "created by a lifecycle operation, which this server does not perform yet.");
+                + "created by the separate successor transition.");
       }
     }
     return null;

@@ -16,6 +16,8 @@ import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.request.OutputFormatType;
 import org.metadatacenter.model.CreateOrUpdate;
 import org.metadatacenter.model.validation.report.CedarValidationReport;
+import org.metadatacenter.model.validation.ValueConstraintBindingValidator;
+import org.metadatacenter.server.service.ValueConstraintService;
 import org.metadatacenter.model.validation.report.ValidationReport;
 import org.metadatacenter.rest.assertion.noun.CedarRequestBody;
 import org.metadatacenter.rest.context.CedarRequestContext;
@@ -150,18 +152,75 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
     return negotiateArtifactResponse(response, resourceType);
   }
 
-  // Structural validation alone cannot prove who may bind an exact, published revision. Keep
-  // these writes closed until the authenticated resolver and coordinated reservation are wired.
-  // Run on the final schema, after normalization, for POST, PUT-create and replacement alike.
-  private @Nullable Response refuseUnverifiedBinding(JsonNode artifact) {
-    if (artifactType == CedarResourceType.INSTANCE || !containsBinding(artifact)) return null;
-    boolean enabled = cedarConfig.getValueConstraintFeatures().isBindingWrites();
-    return CedarResponse.status(CedarResponseStatus.FORBIDDEN)
-        .errorKey(CedarErrorKey.INVALID_DATA)
-        .parameter("reason", enabled ? "bindingVerificationUnavailable" : "bindingWritesDisabled")
-        .message(enabled ? "A value constraint binding cannot be verified on this deployment"
-            : "Value constraint binding writes are disabled on this deployment")
-        .build();
+  private @Nullable ValueConstraintService<String, JsonNode> bindingSources;
+
+  /** Injected only into the three schema resources at server startup. */
+  public final void setBindingSources(ValueConstraintService<String, JsonNode> sources) {
+    if (bindingSources != null) throw new IllegalStateException("Binding sources already configured");
+    bindingSources = Objects.requireNonNull(sources);
+  }
+
+  // Runs after normalization for POST, PUT-create, replacement and verbatim writes. Compare even
+  // a body with no remaining reference: otherwise a stale client can silently detach the last one.
+  private @Nullable Response refuseUnverifiedBinding(JsonNode artifact, @Nullable JsonNode prior) throws IOException {
+    if (artifactType == CedarResourceType.INSTANCE) return null;
+    boolean bound = containsBinding(artifact);
+    if (!bound && (prior == null || !containsBinding(prior))) return null;
+    if (!cedarConfig.getValueConstraintFeatures().isBindingWrites()) {
+      return CedarResponse.status(CedarResponseStatus.FORBIDDEN).errorKey(CedarErrorKey.INVALID_DATA)
+          .parameter("reason", "bindingWritesDisabled")
+          .message("Value constraint binding writes are disabled on this deployment").build();
+    }
+    var findings = ValueConstraintBindingValidator.verifyRetainedBindingsInSchema(prior, artifact, "");
+    if (!findings.isEmpty()) return bindingFailure(findings.get(0).code(), findings.get(0).path());
+    // The artifact service filter requires the service key. Only the destination-authorized
+    // resource service write routes opt in. Never consume a flag from the submitted document.
+    boolean resolve = uriInfo != null && request != null
+        && Boolean.TRUE.equals(request.getAttribute(org.metadatacenter.cedar.util.dw.ratelimit.UserRateLimits.VERIFIED_INTERNAL_SERVICE))
+        && List.of("true").equals(uriInfo.getQueryParameters().get("resolveBindings"));
+    return verifySources(artifact, prior, "", resolve, new java.util.HashMap<>(), 0);
+  }
+
+  private @Nullable Response verifySources(JsonNode node, @Nullable JsonNode prior, String path, boolean resolve,
+      java.util.Map<JsonNode, JsonNode> revisions, int depth) throws IOException {
+    if (!node.isObject()) return null;
+    if (depth > 96) return bindingFailure("bindingDepthExceeded", path);
+    if (prior != null && prior.path("items").isObject()) prior = prior.get("items");
+    if (node.path("items").isObject())
+      return verifySources(node.get("items"), prior, path + "/items", resolve, revisions, depth + 1);
+    JsonNode ref = node.get("_valueConstraintRef");
+    if (ref != null) {
+      boolean retained = prior != null && !node.path("@id").asText("").isEmpty()
+          && node.path("@id").equals(prior.path("@id")) && ref.equals(prior.path("_valueConstraintRef"));
+      if (retained) return null; // Retention check above compared the effective rules.
+      if (!resolve || bindingSources == null) {
+        return CedarResponse.status(CedarResponseStatus.FORBIDDEN).errorKey(CedarErrorKey.INVALID_DATA)
+            .parameter("reason", "bindingVerificationUnavailable")
+            .message("New bindings require an authorized schema write").build();
+      }
+      JsonNode source = revisions.get(ref);
+      if (source == null) {
+        if (revisions.size() >= 256) return bindingFailure("bindingDependencyLimit", path);
+        var stored = bindingSources.findPublishedValueConstraint(ref.path("id").asText(), ref.path("version").asText());
+        if (stored == null) return bindingFailure("bindingSourceUnavailable", path + "/_valueConstraintRef");
+        source = stored.content();
+        revisions.put(ref, source);
+      }
+      var issues = ValueConstraintBindingValidator.verifyBindingAgainstSource(node, source, path);
+      return issues.isEmpty() ? null : bindingFailure(issues.get(0).code(), issues.get(0).path());
+    }
+    for (var property : node.path("properties").properties()) {
+      String key = property.getKey();
+      Response error = verifySources(property.getValue(), prior == null ? null : prior.path("properties").get(key),
+          path + "/properties/" + key.replace("~", "~0").replace("/", "~1"), resolve, revisions, depth + 1);
+      if (error != null) return error;
+    }
+    return null;
+  }
+
+  private static Response bindingFailure(String reason, String path) {
+    return CedarResponse.badRequest().errorKey(CedarErrorKey.INVALID_DATA)
+        .parameter("reason", reason).parameter("path", path).message("Invalid value constraint binding").build();
   }
 
   // Traverse schema occurrences only. A user key, a JSON-LD context or an instance value can
@@ -189,7 +248,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
           return refusal;
         }
       }
-      Response bindingRefusal = refuseUnverifiedBinding(artifact);
+      Response bindingRefusal = refuseUnverifiedBinding(artifact, null);
       if (bindingRefusal != null) return bindingRefusal;
       var created = createArtifactWithRevisionInService(artifact);
       JsonNode createdArtifact = created.content();
@@ -726,7 +785,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
       if (refusal != null) {
         return refusal;
       }
-      Response bindingRefusal = refuseUnverifiedBinding(updatedArtifact);
+      Response bindingRefusal = refuseUnverifiedBinding(updatedArtifact, currentArtifact);
       if (bindingRefusal != null) return bindingRefusal;
       if (currentArtifact != null) {
         if (currentRevision == null)

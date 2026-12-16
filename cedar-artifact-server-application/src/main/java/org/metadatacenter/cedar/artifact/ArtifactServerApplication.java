@@ -49,12 +49,15 @@ public class ArtifactServerApplication extends CedarMicroserviceApplicationWithM
     environment.jersey().register(new ArtifactCountsResource(cedarConfig, templateFieldService, templateElementService, templateService, templateInstanceService));
 
     final TemplateFieldsResource fields = new TemplateFieldsResource(cedarConfig, templateFieldService);
+    fields.setBindingSources(valueConstraintService);
     environment.jersey().register(fields);
 
     final TemplateElementsResource elements = new TemplateElementsResource(cedarConfig, templateElementService);
+    elements.setBindingSources(valueConstraintService);
     environment.jersey().register(elements);
 
     final TemplatesResource templates = new TemplatesResource(cedarConfig, templateService, templateInstanceService);
+    templates.setBindingSources(valueConstraintService);
     environment.jersey().register(templates);
 
     final TemplateInstancesResource instances = new TemplateInstancesResource(cedarConfig, templateInstanceService,
