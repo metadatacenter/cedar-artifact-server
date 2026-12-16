@@ -25,6 +25,7 @@ import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.config.MongoConfig;
 import org.metadatacenter.constant.LinkedData;
 import org.metadatacenter.error.CedarErrorKey;
+import org.metadatacenter.error.CedarErrorKey;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.validation.CedarValidator;
 import org.metadatacenter.server.dao.ArtifactWithRevision;
@@ -40,6 +41,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static jakarta.ws.rs.core.HttpHeaders.AUTHORIZATION;
 
@@ -454,6 +459,74 @@ public class ValueConstraintLifecycleTest extends AbstractRestTest {
     assertStatus(200, published);
     Assertions.assertEquals(previousId, stored(id).path("pav:previousVersion").asText());
     Assertions.assertEquals(predecessor, stored(previousId));
+  }
+
+  private record Race(boolean firstWon, JsonNode winner, int loserStatus, JsonNode refusal) {}
+
+  private static Race race(Callable<Response> left, Callable<Response> right, int success) throws Exception {
+    var start = new CyclicBarrier(2);
+    var writers = Executors.newFixedThreadPool(2);
+    try {
+      var first = writers.submit(() -> {
+        start.await(10, TimeUnit.SECONDS);
+        return left.call();
+      });
+      var second = writers.submit(() -> {
+        start.await(10, TimeUnit.SECONDS);
+        return right.call();
+      });
+      try (Response a = first.get(30, TimeUnit.SECONDS); Response b = second.get(30, TimeUnit.SECONDS)) {
+        boolean firstWon = a.getStatus() == success;
+        Response winner = firstWon ? a : b;
+        Response loser = firstWon ? b : a;
+        assertStatus(success, winner);
+        return new Race(firstWon, json(winner), loser.getStatus(), json(loser));
+      }
+    } finally {
+      writers.shutdownNow();
+    }
+  }
+
+  @Test
+  public void competingEditsWithTheSameTagCommitOnlyTheWinningBody() throws Exception {
+    Draft draft = createTextDraft();
+    long count = storedCount();
+    ObjectNode left = draft.document().deepCopy();
+    ObjectNode right = draft.document().deepCopy();
+    left.put("schema:name", "First edit");
+    right.put("schema:name", "Second edit");
+    Race result = race(
+        () -> asAuthor(route(draft.id())).header(HttpHeaders.IF_MATCH, draft.etag()).put(Entity.json(left.toString())),
+        () -> asAuthor(route(draft.id())).header(HttpHeaders.IF_MATCH, draft.etag()).put(Entity.json(right.toString())),
+        200);
+    Assertions.assertEquals(412, result.loserStatus(), result.refusal().toString());
+    Assertions.assertEquals(result.firstWon() ? "First edit" : "Second edit", result.winner().path("schema:name").asText());
+    Assertions.assertEquals(result.winner(), stored(draft.id()));
+    Assertions.assertEquals(count, storedCount());
+  }
+
+  @Test
+  public void competingSuccessorsCommitOneDraftAndRetryCannotForkTheSeries() throws Exception {
+    JsonNode predecessor = publishText("1.0.0");
+    String id = predecessor.path(LinkedData.ID).asText();
+    long count = storedCount();
+    Race result = race(() -> createSuccessor(successorBody(id, "1.1.0")),
+        () -> createSuccessor(successorBody(id, "2.0.0")), 201);
+    // The losing request can see the winner in the lookup or collide at the unique predecessor index.
+    if (result.loserStatus() == 409) {
+      Assertions.assertEquals("successorExists", result.refusal().at("/parameters/reason").asText());
+    } else {
+      Assertions.assertEquals(412, result.loserStatus(), result.refusal().toString());
+      Assertions.assertEquals(CedarErrorKey.ARTIFACT_HAS_MOVED_ON.getValue(), result.refusal().path("errorKey").asText());
+    }
+    JsonNode draft = result.winner();
+    Assertions.assertEquals(result.firstWon() ? "1.1.0" : "2.0.0", draft.path("pav:version").asText());
+    Assertions.assertEquals(id, draft.path("pav:previousVersion").asText());
+    Assertions.assertEquals(count + 1, storedCount());
+    try (Response retry = createSuccessor(successorBody(id, result.firstWon() ? "2.0.0" : "1.1.0"))) {
+      assertRefused(retry, 409, "successorExists", count + 1, id, predecessor);
+    }
+    Assertions.assertEquals(draft, stored(draft.path(LinkedData.ID).asText()));
   }
 
   @Test
