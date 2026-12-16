@@ -3,7 +3,7 @@
   "info" : {
     "description" : "Better Metadata - Better Science\n\nFolders and artifacts use type-qualified selectors: `folders/<uuid>`, `templates/<uuid>`,\n`template-elements/<uuid>`, `template-fields/<uuid>`, or `template-instances/<uuid>`.\nTyped routes include the type once, for example `/templates/<uuid>`. Query parameters and\ncommand-body selectors retain the type, including folder parameters. Percent-encoded full\nIRIs remain accepted for compatibility. Stored document identities and references remain\nfull IRIs; legacy repository hosts must remain absolute until their data is migrated.\n\nInternal service: business routes require both X-CEDAR-Artifact-Service-Key and the\nend-user Authorization header. Public callers use resource; a user API key alone is insufficient.\n\nThe artifact server stores templates, template elements, template fields, and template\ninstances, and validates every one of them against the CEDAR model before storing it.\n\nArtifacts use strong ETags for optimistic concurrency. Read the artifact and send the returned\nETag in `If-Match` when replacing or deleting it. A missing required precondition returns 428;\na stale or malformed validator returns 412. `If-Match: *` accepts whichever revision currently\nexists and therefore deliberately gives up lost-update protection. Representation suffixes such\nas `\"7-yaml\"` and `\"7-yaml-compact-v2\"` identify different bytes of the same stored revision and\nare valid write preconditions.\n\nArtifacts are read and written as JSON or YAML, selected by the Accept and Content-Type\nheaders. The compact YAML form is a lossy read-time convenience: it can be read but not stored.\n",
     "title" : "CEDAR Artifact Server API",
-    "version" : "3.0.8"
+    "version" : "3.0.9"
   },
   "paths" : {
     "/" : {
@@ -510,7 +510,7 @@
             "type" : "boolean"
           }
         }, {
-          "description" : "Comma-separated list of fields to return, in place of the default selection. Ignored when `summary` is set.",
+          "description" : "Comma-separated list of fields to return, in place of the default selection. Each name is a dot-separated path whose segments are not empty and do not start with `$`, and no name may lie inside another. Refused with 400 together with `summary=true`.",
           "in" : "query",
           "name" : "field_names",
           "schema" : {
@@ -536,7 +536,7 @@
                 }
               }
             },
-            "description" : "The limit or offset is out of range, or field_names is combined with summary=true"
+            "description" : "The limit or offset is out of range, a field name can not be selected, or field_names is combined with summary=true"
           },
           "401" : {
             "content" : {
@@ -799,7 +799,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         } ],
         "responses" : {
@@ -888,12 +889,12 @@
         "description" : "Get a template element by identifier. Served as JSON or YAML, selected by the Accept header.",
         "operationId" : "findTemplateElement",
         "parameters" : [ {
-          "description" : "Output representation; overrides Accept. Unknown or repeated values return 400. RDF N-Quads is supported for instances only; schema artifacts return 406.",
+          "description" : "Output representation; overrides Accept. Unknown or repeated values return 400. `rdf-nquad` returns 406, since only instances have an RDF N-Quads representation.",
           "in" : "query",
           "name" : "format",
           "schema" : {
             "type" : "string",
-            "enum" : [ "jsonld", "json", "yaml", "rdf-nquad" ]
+            "enum" : [ "jsonld", "json", "yaml" ]
           }
         }, {
           "description" : "Artifact UUID on this typed route, or a percent-encoded full IRI.",
@@ -901,7 +902,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         }, {
           "description" : "Return the compact YAML form. It is a lossy read-time convenience, so it is accepted only on reads.",
@@ -1092,7 +1094,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         }, {
           "description" : "Not supported on writes, and rejected with 400. A write response always renders the full form, and the compact form can not be stored.",
@@ -1398,7 +1401,7 @@
             "type" : "boolean"
           }
         }, {
-          "description" : "Comma-separated list of fields to return, in place of the default selection. Ignored when `summary` is set.",
+          "description" : "Comma-separated list of fields to return, in place of the default selection. Each name is a dot-separated path whose segments are not empty and do not start with `$`, and no name may lie inside another. Refused with 400 together with `summary=true`.",
           "in" : "query",
           "name" : "field_names",
           "schema" : {
@@ -1424,7 +1427,7 @@
                 }
               }
             },
-            "description" : "The limit or offset is out of range, or field_names is combined with summary=true"
+            "description" : "The limit or offset is out of range, a field name can not be selected, or field_names is combined with summary=true"
           },
           "401" : {
             "content" : {
@@ -1687,7 +1690,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         } ],
         "responses" : {
@@ -1776,12 +1780,12 @@
         "description" : "Get a template field by identifier. Served as JSON or YAML, selected by the Accept header.",
         "operationId" : "findTemplateField",
         "parameters" : [ {
-          "description" : "Output representation; overrides Accept. Unknown or repeated values return 400. RDF N-Quads is supported for instances only; schema artifacts return 406.",
+          "description" : "Output representation; overrides Accept. Unknown or repeated values return 400. `rdf-nquad` returns 406, since only instances have an RDF N-Quads representation.",
           "in" : "query",
           "name" : "format",
           "schema" : {
             "type" : "string",
-            "enum" : [ "jsonld", "json", "yaml", "rdf-nquad" ]
+            "enum" : [ "jsonld", "json", "yaml" ]
           }
         }, {
           "description" : "Artifact UUID on this typed route, or a percent-encoded full IRI.",
@@ -1789,7 +1793,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         }, {
           "description" : "Return the compact YAML form. It is a lossy read-time convenience, so it is accepted only on reads.",
@@ -1980,7 +1985,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         }, {
           "description" : "Not supported on writes, and rejected with 400. A write response always renders the full form, and the compact form can not be stored.",
@@ -2286,7 +2292,7 @@
             "type" : "boolean"
           }
         }, {
-          "description" : "Comma-separated list of fields to return, in place of the default selection. Ignored when `summary` is set.",
+          "description" : "Comma-separated list of fields to return, in place of the default selection. Each name is a dot-separated path whose segments are not empty and do not start with `$`, and no name may lie inside another. Refused with 400 together with `summary=true`.",
           "in" : "query",
           "name" : "field_names",
           "schema" : {
@@ -2312,7 +2318,7 @@
                 }
               }
             },
-            "description" : "The limit or offset is out of range, or field_names is combined with summary=true"
+            "description" : "The limit or offset is out of range, a field name can not be selected, or field_names is combined with summary=true"
           },
           "401" : {
             "content" : {
@@ -2582,7 +2588,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         } ],
         "responses" : {
@@ -2676,7 +2683,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         }, {
           "description" : "Output representation; overrides Accept. Unknown or repeated values return 400.",
@@ -2910,7 +2918,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         }, {
           "description" : "Not supported on writes, and rejected with 400. A write response always renders the full form, and the compact form can not be stored.",
@@ -3216,7 +3225,7 @@
             "type" : "boolean"
           }
         }, {
-          "description" : "Comma-separated list of fields to return, in place of the default selection. Ignored when `summary` is set.",
+          "description" : "Comma-separated list of fields to return, in place of the default selection. Each name is a dot-separated path whose segments are not empty and do not start with `$`, and no name may lie inside another. Refused with 400 together with `summary=true`.",
           "in" : "query",
           "name" : "field_names",
           "schema" : {
@@ -3242,7 +3251,7 @@
                 }
               }
             },
-            "description" : "The limit or offset is out of range, or field_names is combined with summary=true"
+            "description" : "The limit or offset is out of range, a field name can not be selected, or field_names is combined with summary=true"
           },
           "401" : {
             "content" : {
@@ -3505,7 +3514,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         } ],
         "responses" : {
@@ -3594,12 +3604,12 @@
         "description" : "Get a template by identifier. Served as JSON or YAML, selected by the Accept header.",
         "operationId" : "findTemplate",
         "parameters" : [ {
-          "description" : "Output representation; overrides Accept. Unknown or repeated values return 400. RDF N-Quads is supported for instances only; schema artifacts return 406.",
+          "description" : "Output representation; overrides Accept. Unknown or repeated values return 400. `rdf-nquad` returns 406, since only instances have an RDF N-Quads representation.",
           "in" : "query",
           "name" : "format",
           "schema" : {
             "type" : "string",
-            "enum" : [ "jsonld", "json", "yaml", "rdf-nquad" ]
+            "enum" : [ "jsonld", "json", "yaml" ]
           }
         }, {
           "description" : "Artifact UUID on this typed route, or a percent-encoded full IRI.",
@@ -3607,7 +3617,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         }, {
           "description" : "Return the compact YAML form. It is a lossy read-time convenience, so it is accepted only on reads.",
@@ -3798,7 +3809,8 @@
           "name" : "id",
           "required" : true,
           "schema" : {
-            "type" : "string"
+            "type" : "string",
+            "pattern" : "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$"
           }
         }, {
           "description" : "Not supported on writes, and rejected with 400. A write response always renders the full form, and the compact form can not be stored.",

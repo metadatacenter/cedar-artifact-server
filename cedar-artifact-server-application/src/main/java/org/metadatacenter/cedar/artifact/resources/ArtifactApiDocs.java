@@ -50,6 +50,18 @@ final class ArtifactApiDocs {
   static final String VERBATIM = "Store the body exactly as supplied, without preserving creation "
       + "provenance or minting missing child identifiers. Requires the verbatim-write permission.";
 
+  /**
+   * The identifiers a typed route resolves: a bare UUID, or an absolute http(s) IRI written in URI
+   * characters. Anything else is refused with 400, by the identifier resolution or, for a control
+   * character, by Jetty before the request reaches the resource.
+   */
+  static final String ID_PATTERN = "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+      + "|https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)$";
+
+  /** The representations a template, element or field can be read in. */
+  static final String SCHEMA_READ_FORMAT = "Output representation; overrides Accept. Unknown or repeated values "
+      + "return 400. `rdf-nquad` returns 406, since only instances have an RDF N-Quads representation.";
+
   static final String LIMIT = "How many artifacts to return, from 1 to 500. Defaults to 100.";
 
   static final String OFFSET = "How many artifacts to skip before the first one returned. Defaults to 0.";
@@ -57,7 +69,8 @@ final class ArtifactApiDocs {
   static final String SUMMARY = "Return only the summary fields configured for this artifact type.";
 
   static final String FIELD_NAMES = "Comma-separated list of fields to return, in place of the default "
-      + "selection. Ignored when `summary` is set.";
+      + "selection. Each name is a dot-separated path whose segments are not empty and do not start with `$`, "
+      + "and no name may lie inside another. Refused with 400 together with `summary=true`.";
 
   static final String BODY_FORMAT = "The body may be JSON or YAML, selected by the Content-Type header. "
       + "A YAML body must be the full or minimal form.";

@@ -302,6 +302,49 @@ public class FindResourceTest extends AbstractResourceCrudTest {
     Assertions.assertEquals("schema:name", error.get("parameters").get("field_names").asText());
   }
 
+  /**
+   * A field name MongoDB refuses in a projection is the caller's mistake. Each of these used to
+   * answer 500, found by fuzzing the listing.
+   */
+  @ParameterizedTest(name = "{0} case {index}")
+  @MethodSource("parametersForFindAllWithUnselectableFieldNamesTest")
+  public void findAllWithAnUnselectableFieldNameIsABadRequest(CedarResourceType resourceType, String fieldNames)
+      throws URISyntaxException {
+    String findAllUrl = new URIBuilder(TestUtil.getResourceUrlRoute(baseTestUrl, resourceType))
+        .addParameter("field_names", fieldNames)
+        .build().toString();
+    Response findAllResponse = testClient.target(findAllUrl).request().header("Authorization", authHeader).get();
+    Assertions.assertEquals(CedarResponseStatus.BAD_REQUEST.getStatusCode(), findAllResponse.getStatus(), fieldNames);
+    JsonNode error = findAllResponse.readEntity(JsonNode.class);
+    Assertions.assertEquals("invalidInput", error.get("errorKey").asText());
+    Assertions.assertEquals(fieldNames, error.get("parameters").get("field_names").asText());
+  }
+
+  static Object[][] parametersForFindAllWithUnselectableFieldNamesTest() {
+    List<Object[]> parameters = new ArrayList<>();
+    for (CedarResourceType resourceType : new CedarResourceType[]{CedarResourceType.TEMPLATE,
+        CedarResourceType.ELEMENT, CedarResourceType.FIELD, CedarResourceType.INSTANCE}) {
+      for (String fieldNames : new String[]{"\u0000", "schema:name,,@id", ",schema:name", "$where", "_ui.$x",
+          ".schema:name", "schema:name.", "_ui,_ui.order"}) {
+        parameters.add(new Object[]{resourceType, fieldNames});
+      }
+    }
+    return parameters.toArray(new Object[0][]);
+  }
+
+  /** Repeated names, and a trailing comma, still select what they name. */
+  @ParameterizedTest
+  @MethodSource("parametersForFindAllWithFieldNamesAndSummaryTest")
+  public void findAllWithRepeatedFieldNamesListsThem(CedarResourceType resourceType) throws URISyntaxException {
+    for (String fieldNames : new String[]{"@id,@id", "@id,"}) {
+      String findAllUrl = new URIBuilder(TestUtil.getResourceUrlRoute(baseTestUrl, resourceType))
+          .addParameter("field_names", fieldNames)
+          .build().toString();
+      Response findAllResponse = testClient.target(findAllUrl).request().header("Authorization", authHeader).get();
+      Assertions.assertEquals(CedarResponseStatus.OK.getStatusCode(), findAllResponse.getStatus(), fieldNames);
+    }
+  }
+
   static Object[] parametersForFindAllWithFieldNamesAndSummaryTest() {
     return new Object[]{CedarResourceType.TEMPLATE, CedarResourceType.ELEMENT, CedarResourceType.INSTANCE};
   }

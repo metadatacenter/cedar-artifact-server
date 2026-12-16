@@ -26,7 +26,7 @@ info:
     Artifacts are read and written as JSON or YAML, selected by the Accept and Content-Type
     headers. The compact YAML form is a lossy read-time convenience: it can be read but not stored.
   title: CEDAR Artifact Server API
-  version: 3.0.8
+  version: 3.0.9
 paths:
   /:
     get:
@@ -379,7 +379,9 @@ paths:
         schema:
           type: boolean
       - description: "Comma-separated list of fields to return, in place of the default\
-          \ selection. Ignored when `summary` is set."
+          \ selection. Each name is a dot-separated path whose segments are not empty\
+          \ and do not start with `$`, and no name may lie inside another. Refused\
+          \ with 400 together with `summary=true`."
         in: query
         name: field_names
         schema:
@@ -396,8 +398,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CedarError"
-          description: "The limit or offset is out of range, or field_names is combined\
-            \ with summary=true"
+          description: "The limit or offset is out of range, a field name can not\
+            \ be selected, or field_names is combined with summary=true"
         "401":
           content:
             application/json:
@@ -583,6 +585,8 @@ paths:
         required: true
         schema:
           type: string
+          pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\\
+            [\\]@!$&'()*+,;=%-]+)$"
       responses:
         "204":
           description: Deleted
@@ -646,9 +650,9 @@ paths:
         \ selected by the Accept header."
       operationId: findTemplateElement
       parameters:
-      - description: Output representation; overrides Accept. Unknown or repeated
-          values return 400. RDF N-Quads is supported for instances only; schema artifacts
-          return 406.
+      - description: "Output representation; overrides Accept. Unknown or repeated\
+          \ values return 400. `rdf-nquad` returns 406, since only instances have\
+          \ an RDF N-Quads representation."
         in: query
         name: format
         schema:
@@ -657,7 +661,6 @@ paths:
           - jsonld
           - json
           - yaml
-          - rdf-nquad
       - description: "Artifact UUID on this typed route, or a percent-encoded full\
           \ IRI."
         in: path
@@ -665,6 +668,8 @@ paths:
         required: true
         schema:
           type: string
+          pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\\
+            [\\]@!$&'()*+,;=%-]+)$"
       - description: "Return the compact YAML form. It is a lossy read-time convenience,\
           \ so it is accepted only on reads."
         in: query
@@ -800,6 +805,8 @@ paths:
         required: true
         schema:
           type: string
+          pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\\
+            [\\]@!$&'()*+,;=%-]+)$"
       - description: "Not supported on writes, and rejected with 400. A write response\
           \ always renders the full form, and the compact form can not be stored."
         in: query
@@ -1015,7 +1022,9 @@ paths:
         schema:
           type: boolean
       - description: "Comma-separated list of fields to return, in place of the default\
-          \ selection. Ignored when `summary` is set."
+          \ selection. Each name is a dot-separated path whose segments are not empty\
+          \ and do not start with `$`, and no name may lie inside another. Refused\
+          \ with 400 together with `summary=true`."
         in: query
         name: field_names
         schema:
@@ -1032,8 +1041,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CedarError"
-          description: "The limit or offset is out of range, or field_names is combined\
-            \ with summary=true"
+          description: "The limit or offset is out of range, a field name can not\
+            \ be selected, or field_names is combined with summary=true"
         "401":
           content:
             application/json:
@@ -1219,6 +1228,8 @@ paths:
         required: true
         schema:
           type: string
+          pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\\
+            [\\]@!$&'()*+,;=%-]+)$"
       responses:
         "204":
           description: Deleted
@@ -1282,9 +1293,9 @@ paths:
         \ by the Accept header."
       operationId: findTemplateField
       parameters:
-      - description: Output representation; overrides Accept. Unknown or repeated
-          values return 400. RDF N-Quads is supported for instances only; schema artifacts
-          return 406.
+      - description: "Output representation; overrides Accept. Unknown or repeated\
+          \ values return 400. `rdf-nquad` returns 406, since only instances have\
+          \ an RDF N-Quads representation."
         in: query
         name: format
         schema:
@@ -1293,7 +1304,6 @@ paths:
           - jsonld
           - json
           - yaml
-          - rdf-nquad
       - description: "Artifact UUID on this typed route, or a percent-encoded full\
           \ IRI."
         in: path
@@ -1301,6 +1311,8 @@ paths:
         required: true
         schema:
           type: string
+          pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\\
+            [\\]@!$&'()*+,;=%-]+)$"
       - description: "Return the compact YAML form. It is a lossy read-time convenience,\
           \ so it is accepted only on reads."
         in: query
@@ -1436,6 +1448,8 @@ paths:
         required: true
         schema:
           type: string
+          pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\\
+            [\\]@!$&'()*+,;=%-]+)$"
       - description: "Not supported on writes, and rejected with 400. A write response\
           \ always renders the full form, and the compact form can not be stored."
         in: query
@@ -1651,7 +1665,9 @@ paths:
         schema:
           type: boolean
       - description: "Comma-separated list of fields to return, in place of the default\
-          \ selection. Ignored when `summary` is set."
+          \ selection. Each name is a dot-separated path whose segments are not empty\
+          \ and do not start with `$`, and no name may lie inside another. Refused\
+          \ with 400 together with `summary=true`."
         in: query
         name: field_names
         schema:
@@ -1668,8 +1684,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CedarError"
-          description: "The limit or offset is out of range, or field_names is combined\
-            \ with summary=true"
+          description: "The limit or offset is out of range, a field name can not\
+            \ be selected, or field_names is combined with summary=true"
         "401":
           content:
             application/json:
@@ -1861,6 +1877,8 @@ paths:
         required: true
         schema:
           type: string
+          pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\\
+            [\\]@!$&'()*+,;=%-]+)$"
       responses:
         "204":
           description: Deleted
@@ -1932,6 +1950,8 @@ paths:
         required: true
         schema:
           type: string
+          pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\\
+            [\\]@!$&'()*+,;=%-]+)$"
       - description: Output representation; overrides Accept. Unknown or repeated
           values return 400.
         in: query
@@ -2100,6 +2120,8 @@ paths:
         required: true
         schema:
           type: string
+          pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\\
+            [\\]@!$&'()*+,;=%-]+)$"
       - description: "Not supported on writes, and rejected with 400. A write response\
           \ always renders the full form, and the compact form can not be stored."
         in: query
@@ -2315,7 +2337,9 @@ paths:
         schema:
           type: boolean
       - description: "Comma-separated list of fields to return, in place of the default\
-          \ selection. Ignored when `summary` is set."
+          \ selection. Each name is a dot-separated path whose segments are not empty\
+          \ and do not start with `$`, and no name may lie inside another. Refused\
+          \ with 400 together with `summary=true`."
         in: query
         name: field_names
         schema:
@@ -2332,8 +2356,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CedarError"
-          description: "The limit or offset is out of range, or field_names is combined\
-            \ with summary=true"
+          description: "The limit or offset is out of range, a field name can not\
+            \ be selected, or field_names is combined with summary=true"
         "401":
           content:
             application/json:
@@ -2519,6 +2543,8 @@ paths:
         required: true
         schema:
           type: string
+          pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\\
+            [\\]@!$&'()*+,;=%-]+)$"
       responses:
         "204":
           description: Deleted
@@ -2583,9 +2609,9 @@ paths:
         \ by the Accept header."
       operationId: findTemplate
       parameters:
-      - description: Output representation; overrides Accept. Unknown or repeated
-          values return 400. RDF N-Quads is supported for instances only; schema artifacts
-          return 406.
+      - description: "Output representation; overrides Accept. Unknown or repeated\
+          \ values return 400. `rdf-nquad` returns 406, since only instances have\
+          \ an RDF N-Quads representation."
         in: query
         name: format
         schema:
@@ -2594,7 +2620,6 @@ paths:
           - jsonld
           - json
           - yaml
-          - rdf-nquad
       - description: "Artifact UUID on this typed route, or a percent-encoded full\
           \ IRI."
         in: path
@@ -2602,6 +2627,8 @@ paths:
         required: true
         schema:
           type: string
+          pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\\
+            [\\]@!$&'()*+,;=%-]+)$"
       - description: "Return the compact YAML form. It is a lossy read-time convenience,\
           \ so it is accepted only on reads."
         in: query
@@ -2737,6 +2764,8 @@ paths:
         required: true
         schema:
           type: string
+          pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\\
+            [\\]@!$&'()*+,;=%-]+)$"
       - description: "Not supported on writes, and rejected with 400. A write response\
           \ always renders the full form, and the compact form can not be stored."
         in: query
