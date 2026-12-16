@@ -46,6 +46,40 @@ public class ValueConstraintCodecTest {
     return ex;
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "datatype: xsd:duration\nminValue: -PT0.000000000000000001S\nmaxValue: P1M\ncoarsestGranularity: hour\nfinestGranularity: decimalSecond",
+      "datatype: xsd:date\ngranularity: day",
+      "datatype: xsd:time\ngranularity: minute\ntimezoneEnabled: false",
+      "datatype: xsd:dateTime\ngranularity: second\ntimezoneEnabled: true",
+      "datatype: xsd:time"
+  })
+  void durationAndTemporalDefinitionsKeepExactlyTheirDeclaredRules(String rules) throws Exception {
+    String yaml = "type: value-constraint\nname: Visit\ndescription: Record a visit.\n" + rules;
+    ObjectNode document = ValueConstraintCodec.requestBodyToJson(yaml, true);
+    Assertions.assertEquals("1.7.0", document.path("schema:schemaVersion").asText());
+    JsonNode expected = JsonMapper.MAPPER.valueToTree(
+        org.metadatacenter.artifacts.model.reader.ArtifactSourceParser.yaml(rules));
+    Assertions.assertEquals(expected, document.path("_valueConstraints"));
+    Assertions.assertEquals(document, ValueConstraintCodec.renderJson(ValueConstraintCodec.read(document)));
+    for (boolean compact : List.of(false, true)) {
+      String output = ValueConstraintCodec.jsonToYaml(document, compact);
+      var parsed = org.metadatacenter.artifacts.model.reader.ArtifactSourceParser.yaml(output);
+      expected.fields().forEachRemaining(entry ->
+          Assertions.assertEquals(entry.getValue(), JsonMapper.MAPPER.valueToTree(parsed.get(entry.getKey()))));
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"datatype: xsd:date\ngranularity: hour", "datatype: xsd:duration\ngranularity: day",
+      "datatype: xsd:duration\nminValue: P1M\nmaxValue: P30D", "datatype: xsd:duration\nminValue: P6W",
+      "datatype: xsd:duration\ncoarsestGranularity: minute\nfinestGranularity: hour",
+      "datatype: xsd:duration\ntimezoneEnabled: false"})
+  void incompatibleDefinitionRulesAreRefused(String rules) {
+    Assertions.assertThrows(ValueConstraintCodec.InvalidValueConstraintException.class,
+        () -> ValueConstraintCodec.requestBodyToJson("type: value-constraint\nname: Visit\n" + rules, true));
+  }
+
   @Test
   public void jsonToYamlRejectsNonObjectDocuments() {
     List<JsonNode> nonObjects = List.of(

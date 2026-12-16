@@ -232,4 +232,39 @@ public class ValueConstraintPublicationTest extends ValueConstraintRestSupport {
     Assertions.assertEquals("/_valueConstraints/a~1b~0c", ValueConstraintsResource.firstChange(draft,
         tree("{\"_valueConstraints\":{\"a/b~c\":2}}"), "", true));
   }
+
+  @Test
+  void durationPublicationAndCopyPreserveTheExactBoundsAndUnits() throws Exception {
+    String yaml = """
+        type: value-constraint
+        name: Procedure duration
+        description: Record elapsed minutes.
+        datatype: xsd:duration
+        minValue: PT0S
+        maxValue: PT120M
+        coarsestGranularity: hour
+        finestGranularity: minute
+        """;
+    Response created = asAuthor(route()).post(Entity.entity(yaml, "application/yaml"));
+    assertStatus(201, created);
+    Draft draft = new Draft(json(created), created.getHeaderString(HttpHeaders.ETAG));
+    JsonNode rules = draft.document().path("_valueConstraints");
+    Assertions.assertEquals("xsd:duration", rules.path("datatype").asText());
+    Assertions.assertEquals("PT120M", rules.path("maxValue").asText());
+    Assertions.assertEquals("minute", rules.path("finestGranularity").asText());
+    Response result = publish(draft.id(), draft.etag(), publication(draft.document(), "1.2.2").toString());
+    assertStatus(200, result);
+    JsonNode published = stored(draft.id());
+    Assertions.assertEquals("bibo:published", published.path("bibo:status").asText());
+    Assertions.assertEquals(rules, published.path("_valueConstraints"));
+    ObjectNode copy = ValueConstraintCodec.requestBodyToJson(yaml, true);
+    copy.put("pav:derivedFrom", draft.id());
+    Response copied = asAuthor(route() + "?" + TRANSITION + "=copy").post(Entity.json(copy.toString()));
+    assertStatus(201, copied);
+    JsonNode fresh = stored(json(copied).path("@id").asText());
+    Assertions.assertEquals("bibo:draft", fresh.path("bibo:status").asText());
+    Assertions.assertEquals(draft.id(), fresh.path("pav:derivedFrom").asText());
+    Assertions.assertEquals(rules, fresh.path("_valueConstraints"));
+    Assertions.assertEquals(published, stored(draft.id()));
+  }
 }
