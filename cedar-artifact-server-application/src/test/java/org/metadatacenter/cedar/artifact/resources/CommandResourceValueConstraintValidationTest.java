@@ -249,8 +249,8 @@ public class CommandResourceValueConstraintValidationTest extends AbstractRestTe
       ObjectNode forbiddenFieldKey = ValueConstraintValidationFixtures.draftTextDefinitionJson();
       forbiddenFieldKey.putObject("_ui").put("inputType", "textfield");
 
-      ObjectNode readerOnlyRejection = ValueConstraintValidationFixtures.definitionJson("text.json");
-      readerOnlyRejection.putObject("@nest");
+      ObjectNode forbiddenNest = ValueConstraintValidationFixtures.definitionJson("text.json");
+      forbiddenNest.putObject("@nest");
 
       ObjectNode unsupportedComposition = ValueConstraintValidationFixtures.definitionJson("branch.json");
       ((ObjectNode) unsupportedComposition.get("_valueConstraints")).putArray("exclude").addObject()
@@ -271,12 +271,15 @@ public class CommandResourceValueConstraintValidationTest extends AbstractRestTe
         assertInvalidReport(readJson(r2));
       }
 
-      try (Response r3 = postJson(CedarResourceType.Types.VALUE_CONSTRAINT, readerOnlyRejection.toString())) {
+      try (Response r3 = postJson(CedarResourceType.Types.VALUE_CONSTRAINT, forbiddenNest.toString())) {
         Assertions.assertEquals(200, r3.getStatus());
         JsonNode report = readJson(r3);
         assertInvalidReport(report);
-        Assertions.assertTrue(ValueConstraintValidationFixtures.hasFindingCode(report, "unknown-key"),
-            report.toString());
+        JsonNode finding = report.at("/findings/0");
+        Assertions.assertEquals("valueShape", finding.path("code").asText(), report.toString());
+        Assertions.assertEquals("/@nest", finding.path("path").asText(), report.toString());
+        Assertions.assertEquals("value-constraint-meta-schema.json",
+            report.at("/errors/0/additionalInfo/schemaFile").asText(), report.toString());
       }
 
       try (Response r4 = postJson(CedarResourceType.Types.VALUE_CONSTRAINT, unsupportedComposition.toString())) {

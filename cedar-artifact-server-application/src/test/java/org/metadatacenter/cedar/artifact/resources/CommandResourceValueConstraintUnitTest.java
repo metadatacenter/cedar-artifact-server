@@ -177,13 +177,15 @@ public class CommandResourceValueConstraintUnitTest {
   // ------------------------------------------------------------------------- model reader & renderer verdict
 
   @Test
-  public void metaSchemaAcceptedKeyRefusedByModelReaderProducesStructuralFinding() throws Exception {
-    // @nest is permitted by value-constraint-meta-schema.json, so CedarValidator accepts it,
-    // proving JsonValueConstraintReader actually runs and surfaces its diagnostic.
+  public void readerRejectionAddsAStructuralFindingToAnOtherwiseValidReport() throws Exception {
     ObjectNode doc = ValueConstraintValidationFixtures.definitionJson("text.json");
+    // Exercise the reader fallback independently of the schema, which already rejects @nest.
+    ValidationReport valid = CommandResource.validateValueConstraintDocument(doc);
+    Assertions.assertTrue(valid.canSave());
     doc.putObject("@nest");
 
-    ValidationReport report = CommandResource.validateValueConstraintDocument(doc);
+    ValidationReport report = CommandResource.withValueConstraintModelVerdict(valid, doc,
+        CommandResource.VALUE_CONSTRAINT_RENDERINGS);
     assertStructuralFailure(report);
     Assertions.assertTrue(report.getFindings().stream()
             .anyMatch(f -> "unknown-key".equals(f.code()) && "/@nest".equals(f.path())),
