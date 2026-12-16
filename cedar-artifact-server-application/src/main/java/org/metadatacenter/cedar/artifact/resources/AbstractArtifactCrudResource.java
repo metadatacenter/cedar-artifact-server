@@ -150,6 +150,35 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
     return negotiateArtifactResponse(response, resourceType);
   }
 
+  // Structural validation alone cannot prove who may bind an exact, published revision. Keep
+  // these writes closed until the authenticated resolver and coordinated reservation are wired.
+  // Run on the final schema, after normalization, for POST, PUT-create and replacement alike.
+  private @Nullable Response refuseUnverifiedBinding(JsonNode artifact) {
+    if (artifactType == CedarResourceType.INSTANCE || !containsBinding(artifact)) return null;
+    boolean enabled = cedarConfig.getValueConstraintFeatures().isBindingWrites();
+    return CedarResponse.status(CedarResponseStatus.FORBIDDEN)
+        .errorKey(CedarErrorKey.INVALID_DATA)
+        .parameter("reason", enabled ? "bindingVerificationUnavailable" : "bindingWritesDisabled")
+        .message(enabled ? "A value constraint binding cannot be verified on this deployment"
+            : "Value constraint binding writes are disabled on this deployment")
+        .build();
+  }
+
+  // Traverse schema occurrences only. A user key, a JSON-LD context or an instance value can
+  // legitimately use the same spelling as a binding and must remain ordinary data.
+  static boolean containsBinding(JsonNode schema) {
+    if (!schema.isObject()) return false;
+    if (schema.hasNonNull(org.metadatacenter.model.ModelNodeNames.VALUE_CONSTRAINT_REF)) return true;
+    if (schema.has("items") && containsBinding(schema.path("items"))) return true;
+    JsonNode children = schema.path("properties");
+    if (children.isObject()) {
+      for (JsonNode child : children) {
+        if (containsBinding(child)) return true;
+      }
+    }
+    return false;
+  }
+
   protected Response storeArtifactInDatabase(JsonNode artifact, ProvenanceInfo pi, CedarErrorKey notCreatedKey)
       throws CedarException {
     try {
@@ -160,6 +189,8 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
           return refusal;
         }
       }
+      Response bindingRefusal = refuseUnverifiedBinding(artifact);
+      if (bindingRefusal != null) return bindingRefusal;
       var created = createArtifactWithRevisionInService(artifact);
       JsonNode createdArtifact = created.content();
       MongoUtils.removeIdField(createdArtifact);
@@ -695,6 +726,8 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
       if (refusal != null) {
         return refusal;
       }
+      Response bindingRefusal = refuseUnverifiedBinding(updatedArtifact);
+      if (bindingRefusal != null) return bindingRefusal;
       if (currentArtifact != null) {
         if (currentRevision == null)
           throw new IllegalStateException("The stored " + artifactLabel + " " + artifactId + " was read without its revision");

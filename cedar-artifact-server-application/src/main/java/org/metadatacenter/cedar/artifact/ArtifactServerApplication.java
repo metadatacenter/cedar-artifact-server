@@ -61,6 +61,10 @@ public class ArtifactServerApplication extends CedarMicroserviceApplicationWithM
         templateService);
     environment.jersey().register(instances);
 
+    // Reads of standalone value constraints, on their own typed route; writes answer an explicit refusal.
+    final ValueConstraintsResource valueConstraints = new ValueConstraintsResource(cedarConfig, valueConstraintService);
+    environment.jersey().register(valueConstraints);
+
     final CommandResource commands = new CommandResource(cedarConfig, templateService);
     environment.jersey().register(commands);
 
