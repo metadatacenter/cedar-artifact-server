@@ -325,6 +325,40 @@ public class ValueConstraintWriteTest extends AbstractRestTest {
   }
 
   @ParameterizedTest
+  @ValueSource(strings = {YAML, MediaType.APPLICATION_JSON})
+  public void aBioPortalOntologyStoresItsServiceUriFromEitherWireFormat(String format) throws Exception {
+    String uri = "https://data.bioontology.org/ontologies/CL";
+    String body;
+    if (YAML.equals(format)) {
+      body = """
+          type: value-constraint
+          name: Cell types
+          description: Terms from the Cell Ontology.
+          datatype: iri
+          values:
+            - type: ontology
+              sourceAcronym: CL
+              sourceName: Cell Ontology
+              sourceSystem: bioportal
+          """;
+    } else {
+      ObjectNode draft = newDraftJson();
+      draft.put("schema:name", "Cell types").put("schema:description", "Terms from the Cell Ontology.");
+      draft.putObject("_valueConstraints").put("datatype", "iri").putArray("values").addObject()
+          .put("type", "ontology").put("sourceAcronym", "CL").put("sourceName", "Cell Ontology")
+          .put("sourceSystem", "bioportal").put("sourceUri", uri);
+      body = draft.toString();
+    }
+    try (Response response = post(body, format)) {
+      assertStatus(201, response);
+      JsonNode created = json(response);
+      Assertions.assertEquals(uri, created.at("/_valueConstraints/values/0/sourceUri").asText());
+      Assertions.assertEquals(created, stored(created.get(LinkedData.ID).asText()));
+      assertModelAndValidity(created);
+    }
+  }
+
+  @ParameterizedTest
   @ValueSource(strings = {"numeric.minimal.yaml", "branch.minimal.yaml"})
   public void eachMinimalFixtureCreatesADraft(String name) throws Exception {
     Response response = post(fixture(name), YAML);
