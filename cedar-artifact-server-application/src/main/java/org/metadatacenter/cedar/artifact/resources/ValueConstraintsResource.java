@@ -716,6 +716,77 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
         .build());
   }
 
+  /**
+   * Internal only. The folder service needs all actual referrers, including ones the caller cannot read.
+   * This is an optimistic inventory. Each final DELETE must still fence and recheck the target.
+   */
+  @POST
+  @Path("/deletion-references")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Operation(hidden = true)
+  public Response deletionReferences(List<String> selectors) throws CedarException {
+    CedarRequestContext c = buildRequestContext();
+    c.must(c.user()).be(LoggedIn);
+    c.must(c.user()).have(CedarPermission.VALUE_CONSTRAINT_DELETE);
+    CedarErrorKey error = CedarErrorKey.VALUE_CONSTRAINT_NOT_DELETED;
+    if (!verifiedInternalService()) {
+      return transitionRefusal(ValueConstraintWriteGate.Refusal.TRUSTED_SERVICE_REQUIRED, error, null);
+    }
+    Response refusal = refuseWhenWritesDisabled(error);
+    if (refusal != null) return refusal;
+    if (selectors == null || selectors.isEmpty() || selectors.size() > 1000
+        || selectors.stream().anyMatch(s -> s == null || s.isBlank())) {
+      return CedarResponse.badRequest().errorKey(error).message("Supply 1 to 1000 value constraint identifiers").build();
+    }
+    List<String> ids = selectors.stream()
+        .map(id -> linkedDataUtil.resolveResourceId(CedarResourceType.VALUE_CONSTRAINT, id)).toList();
+    try {
+      return Response.ok(referenceGuard.deletionReferences(ids)).header("Cache-Control", "no-store").build();
+    } catch (IllegalArgumentException e) {
+      return CedarResponse.badRequest().errorKey(error).message("Invalid value constraint identifiers").build();
+    } catch (IOException e) {
+      logger.warn("Unable to complete the value constraint deletion inventory", e);
+      return CedarResponse.conflict().errorKey(error).message("Unable to verify all value constraint references").build();
+    }
+  }
+
+  public record DeletionReservation(java.util.UUID operation, List<String> ids, boolean release) {}
+
+  /** Private companion to deletion-references. Only the resource service creates these operation IDs. */
+  @POST
+  @Path("/deletion-reservations")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Operation(hidden = true)
+  public Response reserveDeletion(DeletionReservation reservation) throws CedarException {
+    CedarRequestContext c = buildRequestContext();
+    c.must(c.user()).be(LoggedIn);
+    c.must(c.user()).have(CedarPermission.VALUE_CONSTRAINT_DELETE);
+    CedarErrorKey error = CedarErrorKey.VALUE_CONSTRAINT_NOT_DELETED;
+    if (!verifiedInternalService()) {
+      return transitionRefusal(ValueConstraintWriteGate.Refusal.TRUSTED_SERVICE_REQUIRED, error, null);
+    }
+    if (reservation == null || reservation.operation() == null || reservation.ids() == null
+        || reservation.ids().size() > 1000 || reservation.release() != reservation.ids().isEmpty()) {
+      return CedarResponse.badRequest().errorKey(error).message("Invalid deletion reservation").build();
+    }
+    try {
+      if (reservation.release()) {
+        // Cleanup must still work after the deployment switch has been turned off.
+        referenceGuard.releaseDeletion(reservation.operation());
+      } else {
+        Response refusal = refuseWhenWritesDisabled(error);
+        if (refusal != null) return refusal;
+        referenceGuard.reserveDeletion(reservation.operation(), reservation.ids());
+      }
+      return Response.noContent().build();
+    } catch (IllegalArgumentException e) {
+      return CedarResponse.badRequest().errorKey(error).message("Invalid deletion reservation").build();
+    } catch (IOException e) {
+      logger.warn("Value constraint deletion reservation failed", e);
+      return CedarResponse.conflict().errorKey(error).message("Unable to reserve value constraints for deletion").build();
+    }
+  }
+
   @DELETE
   @Path("/{id}")
   @Operation(hidden = true)

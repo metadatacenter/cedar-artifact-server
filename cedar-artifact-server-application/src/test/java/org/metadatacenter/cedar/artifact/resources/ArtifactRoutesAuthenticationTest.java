@@ -70,7 +70,10 @@ class ArtifactRoutesAuthenticationTest extends BaseServerTest {
     boolean hasBody = List.of("POST", "PUT", "PATCH").contains(endpoint.verb);
     // Jersey binds this List<String> before entering the endpoint; an object would answer 400
     // without reaching the user check. This is a valid-input override, not an auth exemption.
-    String body = endpoint.key().equals("POST /templates/deletion-references") ? "[]" : "{}";
+    String body = switch (endpoint.key()) {
+      case "POST /templates/deletion-references", "POST /value-constraints/deletion-references" -> "[]";
+      default -> "{}";
+    };
     request.method(endpoint.verb, hasBody ? HttpRequest.BodyPublishers.ofString(body)
         : HttpRequest.BodyPublishers.noBody());
     return TestHttpClient.send(request.build()).statusCode();
