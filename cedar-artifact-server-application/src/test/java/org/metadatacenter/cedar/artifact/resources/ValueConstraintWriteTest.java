@@ -601,15 +601,18 @@ public class ValueConstraintWriteTest extends AbstractRestTest {
   // ------------------------------------------------------------------------------------- closed operations
 
   @Test
-  public void deletionStaysClosedWithWritesEnabled() throws Exception {
+  public void deletionNeedsARevisionAndRemovesOnlyAnUnusedDocument() throws Exception {
     JsonNode created = createDraft();
     String id = created.get(LinkedData.ID).asText();
     long count = storedCount();
-    Response response = asAuthor(route(id)).delete();
-    Assertions.assertEquals(405, response.getStatus());
-    Assertions.assertEquals("GET, HEAD, PUT", response.getHeaderString(HttpHeaders.ALLOW));
-    Assertions.assertEquals("referenceCheckUnavailable", json(response).path("parameters").path("reason").asText());
+    try (Response response = asAuthor(route(id)).delete()) {
+      Assertions.assertEquals(428, response.getStatus());
+    }
     Assertions.assertEquals(count, storedCount());
     Assertions.assertEquals(created, stored(id));
+    try (Response deleted = asAuthor(route(id)).header(HttpHeaders.IF_MATCH, "*").delete()) {
+      Assertions.assertEquals(204, deleted.getStatus());
+    }
+    Assertions.assertEquals(count - 1, storedCount());
   }
 }

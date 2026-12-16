@@ -12,7 +12,20 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.security.SecurityRequirementEntry;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.jspecify.annotations.Nullable;
+import org.metadatacenter.artifacts.model.reader.ArtifactParseException;
+import org.metadatacenter.artifacts.model.reader.ArtifactSourceParser;
+import org.metadatacenter.artifacts.model.reader.JsonValueConstraintReader;
+import org.metadatacenter.artifacts.model.renderer.JsonValueConstraintRenderer;
+import org.metadatacenter.artifacts.model.tools.YamlSerializer;
+import org.metadatacenter.artifacts.model.valueconstraint.ValueConstraintArtifact;
+import org.metadatacenter.artifacts.model.valueconstraint.ValueConstraintDiagnostic;
+import org.metadatacenter.error.CedarErrorKey;
+import org.metadatacenter.error.CedarErrorPack;
+import org.metadatacenter.exception.CedarBadRequestException;
 import org.metadatacenter.util.artifact.ArtifactDocument;
+import org.metadatacenter.util.artifact.SchemaArtifactDocument;
 import org.metadatacenter.util.http.CedarError;
 import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.exception.CedarException;
@@ -22,7 +35,10 @@ import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.util.artifact.ArtifactYamlTranscoder;
 import org.metadatacenter.model.request.ResourceType;
 import org.metadatacenter.model.request.ResourceTypeDetector;
+import org.metadatacenter.model.validation.CedarValidator;
+import org.metadatacenter.model.validation.ValidationFinding;
 import org.metadatacenter.model.validation.report.CedarValidationReport;
+import org.metadatacenter.model.validation.report.ErrorItem;
 import org.metadatacenter.model.validation.report.ValidationReport;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.rest.exception.CedarAssertionException;
@@ -38,6 +54,8 @@ import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.io.IOException;
+import java.util.List;
+import java.util.function.Function;
 
 import static com.google.common.base.Preconditions.checkNotNull;
 import static org.metadatacenter.constant.CedarQueryParameters.QP_RESOURCE_TYPE;
@@ -57,6 +75,158 @@ public class CommandResource extends AbstractArtifactServerResource {
   public CommandResource(CedarConfig cedarConfig, TemplateService<String, JsonNode> templateService) {
     super(cedarConfig);
     this.templateService = checkNotNull(templateService);
+  }
+
+  /**
+   * Validates a standalone value constraint given in canonical JSON without storing it.
+   *
+   * <p>The public resource server handles caller authorization and YAML transcoding before forwarding
+   * normalized JSON here. This internal route accepts canonical JSON only, runs the real
+   * {@link CedarValidator#validateValueConstraint} and {@link JsonValueConstraintReader} checks plus
+   * JSON/YAML renderability, and performs no persistence, repository lookup or terminology call.
+   */
+  @POST
+  @Timed
+  @Path("/" + CedarResourceType.Types.VALUE_CONSTRAINT)
+  @Consumes(MediaType.APPLICATION_JSON)
+  @Operation(summary = "Validate a value constraint",
+      description = "Validate a standalone value constraint in canonical JSON against the CEDAR model "
+          + "without storing it. YAML transcoding and caller authorization belong to the public resource "
+          + "server; this internal route accepts canonical JSON only. Validation checks structural and "
+          + "model-level validity (meta-schema, semantic rule checks, model reader and JSON/YAML "
+          + "renderability) without persistence, repository lookup or terminology verification. "
+          + "The report is returned with 200 whether or not the value constraint is valid: an invalid "
+          + "artifact is an answer, not a failed request.")
+  @RequestBody(required = true, description = "The canonical JSON value constraint to validate.",
+      content = @Content(mediaType = MediaType.APPLICATION_JSON,
+          schema = @Schema(implementation = SchemaArtifactDocument.class)))
+  @ApiResponses({
+      @ApiResponse(responseCode = "200", description = "The validation report",
+          content = @Content(schema = @Schema(implementation = CedarValidationReport.class))),
+      @ApiResponse(responseCode = "400", content = @Content(schema = @Schema(implementation = CedarError.class)),
+          description = "The body is empty or is not a single JSON object"),
+      @ApiResponse(responseCode = "401", content = @Content(schema = @Schema(implementation = CedarError.class)),
+          description = "Unauthorized"),
+      @ApiResponse(responseCode = "415", content = @Content(schema = @Schema(implementation = CedarError.class)),
+          description = "Unsupported media type"),
+      @ApiResponse(responseCode = "500", content = @Content(schema = @Schema(implementation = CedarError.class)),
+          description = "The validation could not be run")
+  })
+  public Response validateValueConstraint(@Nullable String requestBody) throws CedarException {
+    CedarRequestContext c = buildRequestContext();
+    c.must(c.user()).be(LoggedIn);
+
+    ObjectNode document = parseValueConstraintBody(requestBody);
+    ValidationReport validationReport = validateValueConstraintDocument(document);
+    return Response.ok().entity(validationReport).build();
+  }
+
+  /** A form the server serves a value constraint in, and how the model is written in it. */
+  record ValueConstraintRendering(String format, Function<ValueConstraintArtifact, @Nullable Object> render) {
+  }
+
+  static final List<ValueConstraintRendering> VALUE_CONSTRAINT_RENDERINGS = List.of(
+      new ValueConstraintRendering("JSON",
+          model -> new JsonValueConstraintRenderer().renderValueConstraintArtifact(model)),
+      new ValueConstraintRendering("YAML", model -> YamlSerializer.getYAML(model, false, true)));
+
+  static ObjectNode parseValueConstraintBody(@Nullable String requestBody) throws CedarBadRequestException {
+    if (requestBody == null || requestBody.isBlank()) {
+      throw new CedarBadRequestException(new CedarErrorPack()
+          .errorKey(CedarErrorKey.INVALID_INPUT)
+          .parameter("reason", "emptyBody")
+          .message("The request body is empty"));
+    }
+    try {
+      return ArtifactSourceParser.json(requestBody);
+    } catch (IOException e) {
+      throw new CedarBadRequestException(new CedarErrorPack()
+          .errorKey(CedarErrorKey.MALFORMED_JSON_REQUEST_BODY)
+          .parameter("reason", "malformedJson")
+          .message("The request body is not a single JSON object"));
+    }
+  }
+
+  static ValidationReport validateValueConstraintDocument(ObjectNode document) throws CedarException {
+    return validateValueConstraintDocument(document, VALUE_CONSTRAINT_RENDERINGS);
+  }
+
+  static ValidationReport validateValueConstraintDocument(ObjectNode document,
+                                                          List<ValueConstraintRendering> renderings)
+      throws CedarException {
+    ValidationReport report;
+    try {
+      report = new CedarValidator().validateValueConstraint(document.deepCopy());
+    } catch (IOException e) {
+      throw new CedarProcessingException(e);
+    }
+    return withValueConstraintModelVerdict(report, document, renderings);
+  }
+
+  static ValidationReport withValueConstraintModelVerdict(ValidationReport report, ObjectNode document,
+                                                          List<ValueConstraintRendering> renderings) {
+    if (!report.canSave()) {
+      return report;
+    }
+    ValueConstraintArtifact model;
+    try {
+      model = new JsonValueConstraintReader().readValueConstraintArtifact(document.deepCopy());
+    } catch (ArtifactParseException e) {
+      String code = e instanceof ValueConstraintDiagnostic diagnostic ? diagnostic.failure().code() : "valueShape";
+      String path = normalizePath(e instanceof ValueConstraintDiagnostic diagnostic ? diagnostic.path() : pointer(e));
+      String message = nonBlankMessage(e.getParseErrorMessage(), "Invalid value constraint");
+      return withStructuralFinding(report, code, path, message);
+    } catch (RuntimeException e) {
+      String code = e instanceof ValueConstraintDiagnostic diagnostic ? diagnostic.failure().code() : "valueShape";
+      String path = normalizePath(e instanceof ValueConstraintDiagnostic diagnostic ? diagnostic.path() : "/");
+      String message = nonBlankMessage(e.getMessage(), "Invalid value constraint");
+      return withStructuralFinding(report, code, path, message);
+    }
+    for (ValueConstraintRendering rendering : renderings) {
+      try {
+        if (rendering.render().apply(model) == null) {
+          return withStructuralFinding(report, "valueShape", "/",
+              "The value constraint can not be rendered as " + rendering.format() + ": renderer returned null");
+        }
+      } catch (RuntimeException e) {
+        return withStructuralFinding(report, "valueShape", "/",
+            "The value constraint can not be rendered as " + rendering.format() + ": "
+                + nonBlankMessage(e.getMessage(), "rendering failed"));
+      }
+    }
+    return report;
+  }
+
+  private static ValidationReport withStructuralFinding(ValidationReport report, String code, String path,
+                                                        String message) {
+    ValidationFinding finding = new ValidationFinding(code, ValidationFinding.Category.STRUCTURAL, path, message);
+    ErrorItem error = new ErrorItem(message, path);
+    if (report instanceof CedarValidationReport cedarReport) {
+      cedarReport.addFinding(finding, error);
+      return cedarReport;
+    }
+    CedarValidationReport combined = CedarValidationReport.newEmptyReport();
+    report.getWarnings().forEach(combined::addWarning);
+    report.getErrors().forEach(combined::addError);
+    combined.addFinding(finding, error);
+    return combined;
+  }
+
+  private static String pointer(ArtifactParseException e) {
+    String container = e.getPath() == null ? "/" : e.getPath();
+    String key = e.getFieldKey();
+    if (key == null || key.isEmpty()) {
+      return container;
+    }
+    return (container.endsWith("/") ? container : container + "/") + key.replace("~", "~0").replace("/", "~1");
+  }
+
+  private static String normalizePath(@Nullable String path) {
+    return path == null || path.isEmpty() ? "/" : path;
+  }
+
+  private static String nonBlankMessage(@Nullable String message, String fallback) {
+    return message == null || message.isBlank() ? fallback : message;
   }
 
   /**

@@ -24,6 +24,12 @@ public class ValueConstraintTransitionGateTest {
 
   @Test
   public void eachTransitionNeedsItsOwnMethod() {
+    for (String method : List.of("POST", "PUT")) {
+      Assertions.assertEquals(new TransitionRequest(Transition.COPY, null),
+          ValueConstraintWriteGate.transition(method, List.of("copy"), true));
+      Assertions.assertEquals(Refusal.TRUSTED_SERVICE_REQUIRED,
+          ValueConstraintWriteGate.transition(method, List.of("copy"), false).refusal());
+    }
     Assertions.assertEquals(new TransitionRequest(Transition.PUBLISH, null),
         ValueConstraintWriteGate.transition("PUT", List.of("publish"), true));
     Assertions.assertEquals(new TransitionRequest(Transition.SUCCESSOR, null),
@@ -65,8 +71,11 @@ public class ValueConstraintTransitionGateTest {
   }
 
   @Test
-  public void deletionStaysClosed() {
-    Assertions.assertEquals(Refusal.REFERENCE_CHECK_UNAVAILABLE, ValueConstraintWriteGate.deletionRefusal());
+  public void deletionNeverAcceptsPublicationOrSuccessorFlags() {
+    for (Transition transition : Transition.values()) {
+      Assertions.assertEquals(Refusal.UNEXPECTED_TRANSITION, ValueConstraintWriteGate.transition("DELETE",
+          java.util.List.of(transition.value()), true).refusal());
+    }
   }
 
   // ---------------------------------------------------------------------------------------- publication checks

@@ -6,7 +6,7 @@ import org.metadatacenter.config.ValueConstraintFeaturesConfig;
 import org.metadatacenter.util.json.JsonMapper;
 
 /**
- * The write gate admits draft writes only when the deployment enables definition writes, and refuses deletion
+ * The write gate admits draft writes only when the deployment enables definition writes, and refuses direct changes
  * and lifecycle changes whatever the switch says.
  */
 public class ValueConstraintWriteGateTest {
@@ -53,9 +53,7 @@ public class ValueConstraintWriteGateTest {
   }
 
   @Test
-  public void deletionAndLifecycleStayClosed() {
-    Assertions.assertEquals(ValueConstraintWriteGate.Refusal.REFERENCE_CHECK_UNAVAILABLE,
-        ValueConstraintWriteGate.deletionRefusal());
+  public void predecessorChangesStayClosed() {
     Assertions.assertEquals(ValueConstraintWriteGate.Refusal.LIFECYCLE_UNAVAILABLE,
         ValueConstraintWriteGate.lifecycleRefusal());
   }

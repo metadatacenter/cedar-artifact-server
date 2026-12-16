@@ -25,6 +25,81 @@
         "tags" : [ "Service" ]
       }
     },
+    "/artifact-validations/value-constraint" : {
+      "post" : {
+        "description" : "Validate a standalone value constraint in canonical JSON against the CEDAR model without storing it. YAML transcoding and caller authorization belong to the public resource server; this internal route accepts canonical JSON only. Validation checks structural and model-level validity (meta-schema, semantic rule checks, model reader and JSON/YAML renderability) without persistence, repository lookup or terminology verification. The report is returned with 200 whether or not the value constraint is valid: an invalid artifact is an answer, not a failed request.",
+        "operationId" : "validateValueConstraint",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SchemaArtifactDocument"
+              }
+            }
+          },
+          "description" : "The canonical JSON value constraint to validate.",
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ValidationReport"
+                }
+              }
+            },
+            "description" : "The validation report"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              }
+            },
+            "description" : "The body is empty or is not a single JSON object"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              }
+            },
+            "description" : "Unauthorized"
+          },
+          "415" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              }
+            },
+            "description" : "Unsupported media type"
+          },
+          "500" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              }
+            },
+            "description" : "The validation could not be run"
+          }
+        },
+        "security" : [ {
+          "api_key" : [ ],
+          "artifact_service" : [ ]
+        } ],
+        "summary" : "Validate a value constraint",
+        "tags" : [ "Command" ]
+      }
+    },
     "/artifact-validations/{resource_type}" : {
       "post" : {
         "description" : "Validate an artifact against the CEDAR model without storing it. The body may be JSON or YAML, selected by the Content-Type header, so a client that authors in YAML can ask whether its work is valid before sending it. An instance may instead be validated against a template supplied alongside it, as `{\"schema\": …, \"instance\": …}`; that composite is a JSON convenience rather than an artifact, so it has no YAML form and a YAML body is read as the artifact itself. A JSON-LD instance keeps its ordinary fields named instance or schema; those keys are wrapper keys only on the surrounding composite object. The report is returned with 200 whether or not the artifact is valid: an invalid artifact is an answer, not a failed request.",

@@ -13,15 +13,14 @@ import java.util.List;
  * artifact library's value-constraint reader, renders it and validates it against the value-constraint meta-schema,
  * so model support is available.
  *
- * <p>The lifecycle changes through two internal transitions, and through nothing else. Publication replaces a draft
+ * <p>The lifecycle changes through internal transitions, and through nothing else. Publication replaces a draft
  * with its published revision, and a successor creates a new draft that follows a published revision. Only the
  * public resource server requests a transition. It names the transition in the {@value #TRANSITION_PARAMETER} query
  * parameter, on a request that the service filter has authenticated with the internal service key. A transition is a
  * write, so it is also refused while definition writes are disabled.
  *
- * <p>Deletion stays refused whatever the switch says. Deleting a revision needs an authoritative check that nothing
- * references it, and no service provides one yet. A direct change of predecessor links is refused as well, since
- * only the successor transition sets them.
+ * <p>Deletion uses the definition write switch and an authoritative reference check.
+ * Only a successor transition can set a predecessor link.
  */
 final class ValueConstraintWriteGate {
 
@@ -66,7 +65,9 @@ final class ValueConstraintWriteGate {
     /** Replaces a draft with its published revision. Requested with PUT on the draft, conditionally. */
     PUBLISH("publish", "PUT"),
     /** Creates a draft at a fresh identity that follows a published revision. Requested with POST. */
-    SUCCESSOR("successor", "POST");
+    SUCCESSOR("successor", "POST"),
+    /** A new series, minted by POST or created at a checked, unused identity by PUT. */
+    COPY("copy", "POST");
 
     private final String value;
     private final String method;
@@ -136,7 +137,8 @@ final class ValueConstraintWriteGate {
     }
     Transition requested = null;
     for (Transition candidate : Transition.values()) {
-      if (candidate.value().equals(values.get(0)) && candidate.method().equals(method)) {
+      if (candidate.value().equals(values.get(0)) && (candidate.method().equals(method)
+          || candidate == Transition.COPY && "PUT".equals(method))) {
         requested = candidate;
       }
     }
@@ -147,11 +149,6 @@ final class ValueConstraintWriteGate {
       return new TransitionRequest(null, Refusal.TRUSTED_SERVICE_REQUIRED);
     }
     return new TransitionRequest(requested, null);
-  }
-
-  /** The refusal of a deletion, which no switch lifts. */
-  static Refusal deletionRefusal() {
-    return Refusal.REFERENCE_CHECK_UNAVAILABLE;
   }
 
   /** The refusal of a direct change of predecessor links, which no switch lifts. */

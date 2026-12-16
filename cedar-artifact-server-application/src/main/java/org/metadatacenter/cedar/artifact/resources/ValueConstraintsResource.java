@@ -54,6 +54,7 @@ import org.metadatacenter.server.dao.ArtifactRevisionConflictException;
 import org.metadatacenter.server.dao.ArtifactWithRevision;
 import org.metadatacenter.server.dao.PublishedArtifactImmutableException;
 import org.metadatacenter.server.dao.mongodb.ValueConstraintDocuments;
+import org.metadatacenter.server.dao.mongodb.ValueConstraintReferenceGuard;
 import org.metadatacenter.server.model.provenance.ProvenanceInfo;
 import org.metadatacenter.server.security.model.auth.CedarPermission;
 import org.metadatacenter.server.service.FieldNameInEx;
@@ -103,7 +104,7 @@ import static org.metadatacenter.rest.assertion.GenericAssertions.ValidUrl;
  * itself from JSON and from YAML. A create is always a new draft at {@code 0.0.1}. A replacement restates the
  * stored version, status and predecessor links, and a published revision can not be replaced.
  *
- * <p>The lifecycle changes only through two internal transitions, which the public resource server requests and
+ * <p>The lifecycle changes only through internal transitions, which the public resource server requests and
  * {@link ValueConstraintWriteGate} admits. Publication is a conditional PUT on a draft. Its body must be the draft
  * with the published status, a valid version and new terminology pins, and nothing else changed; the artifact
  * library's {@link StrictValueConstraintFreezer} decides that before the server stamps provenance. A successor is a
@@ -111,7 +112,7 @@ import static org.metadatacenter.rest.assertion.GenericAssertions.ValidUrl;
  * lower version that has no successor yet. The server mints the successor's identity. A published revision is never
  * replaced, restored or returned to draft.
  *
- * <p>Deletion and a direct change of predecessor links are refused whatever the switch says. Every route needs the
+ * <p>Deletion requires a fenced reference check. Direct changes of predecessor links are refused. Every route needs the
  * internal service key, which the service filter checks first, and the caller's value-constraint permission, which
  * is checked before the switch.
  */
@@ -187,11 +188,15 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
 
   private final ValueConstraintService<String, JsonNode> valueConstraintService;
 
+  private final ValueConstraintReferenceGuard referenceGuard;
+
   public ValueConstraintsResource(CedarConfig cedarConfig,
-                                  ValueConstraintService<String, JsonNode> valueConstraintService) {
+                                  ValueConstraintService<String, JsonNode> valueConstraintService,
+                                  ValueConstraintReferenceGuard referenceGuard) {
     super(cedarConfig, CedarResourceType.VALUE_CONSTRAINT, logger, "value constraint", "value constraints",
         summaryFields(cedarConfig), false);
     this.valueConstraintService = valueConstraintService;
+    this.referenceGuard = java.util.Objects.requireNonNull(referenceGuard);
   }
 
   private static List<String> summaryFields(CedarConfig cedarConfig) {
@@ -462,22 +467,45 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
       return createSuccessor(c, requestBody);
     }
 
+    return createInitialDraft(c, requestBody, transition.transition() == ValueConstraintWriteGate.Transition.COPY, null);
+  }
+
+  private Response createInitialDraft(CedarRequestContext c, String requestBody, boolean copy,
+                                      @Nullable String requestedId) throws CedarException {
+    if (copy) {
+      c.must(c.user()).have(CedarPermission.VALUE_CONSTRAINT_READ);
+      Response refusal = refuseNonJsonTransitionBody(CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED, requestedId);
+      if (refusal != null) {
+        return refusal;
+      }
+    }
     ObjectNode document;
     try {
       document = parseBody(requestBody);
     } catch (ValueConstraintCodec.InvalidValueConstraintException e) {
       return invalidDocument(CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED, null, e);
     }
-    enforceMandatoryNullOrMissingId(document, CedarResourceType.VALUE_CONSTRAINT,
-        CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED);
-    refusal = refuseOtherThanNewDraft(document);
+    if (requestedId == null) {
+      enforceMandatoryNullOrMissingId(document, CedarResourceType.VALUE_CONSTRAINT,
+          CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED);
+    } else {
+      enforceMandatoryFieldsInPut(requestedId, document, CedarResourceType.VALUE_CONSTRAINT,
+          CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED);
+    }
+    // Only a verified copy can carry source provenance. In particular, this is never a predecessor link.
+    String sourceId = copy ? document.path(PAV_DERIVED_FROM).asText(null) : null;
+    if (copy && (!ValueConstraintDocuments.isValueConstraintIri(sourceId) || sourceId.equals(requestedId))) {
+      return lifecycleRefusal("invalidCopySource", PAV_DERIVED_FROM, "A copy requires a distinct source revision");
+    }
+    Response refusal = refuseOtherThanNewDraft(document, copy);
     if (refusal != null) {
       return refusal;
     }
 
     ProvenanceInfo pi = provenanceUtil.build(c.requireCedarUser());
     provenanceUtil.addProvenanceInfo(document, pi);
-    String id = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.VALUE_CONSTRAINT);
+    String id = requestedId != null ? requestedId
+        : linkedDataUtil.buildNewLinkedDataId(CedarResourceType.VALUE_CONSTRAINT);
     document.put(LinkedData.ID, id);
 
     ObjectNode canonical;
@@ -486,7 +514,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
     } catch (Refused e) {
       return e.response;
     }
-    if (!id.equals(canonical.path(LinkedData.ID).asText()) || !isNewDraft(canonical)) {
+    if (!id.equals(canonical.path(LinkedData.ID).asText()) || !isNewDraft(canonical, sourceId)) {
       throw new IllegalStateException("The rendering of a new value constraint changed its identity or lifecycle");
     }
 
@@ -573,6 +601,19 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
     id = linkedDataUtil.resolveResourceId(CedarResourceType.VALUE_CONSTRAINT, id);
     c.must(id).be(ValidUrl);
     ValueConstraintWriteGate.TransitionRequest transition = transitionRequest("PUT");
+    if (transition.transition() == ValueConstraintWriteGate.Transition.COPY) {
+      c.must(c.user()).have(CedarPermission.VALUE_CONSTRAINT_CREATE);
+      Response refusal = refuseWhenWritesDisabled(CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED);
+      if (refusal != null) {
+        return refusal;
+      }
+      rejectCompactOnWriteOperations(compactParam);
+      if (verbatimParam.orElse(false) || c.getIfMatchHeader() != null) {
+        return lifecycleRefusal("invalidCopy", PAV_DERIVED_FROM, "A copy only creates a new draft");
+      }
+      // Always insert, never update. A race for this identity is refused by the unique index.
+      return createInitialDraft(c, requestBody, true, id);
+    }
     if (!transition.ordinary()) {
       c.must(c.user()).have(CedarPermission.VALUE_CONSTRAINT_UPDATE);
       if (transition.refusal() != null) {
@@ -682,8 +723,21 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
     CedarRequestContext c = buildRequestContext();
     c.must(c.user()).be(LoggedIn);
     c.must(c.user()).have(CedarPermission.VALUE_CONSTRAINT_DELETE);
-    return methodNotAllowed(ValueConstraintWriteGate.deletionRefusal(), CedarErrorKey.VALUE_CONSTRAINT_NOT_DELETED,
-        "GET, HEAD, PUT");
+    CedarErrorKey error = CedarErrorKey.VALUE_CONSTRAINT_NOT_DELETED;
+    if (!verifiedInternalService()) {
+      return transitionRefusal(ValueConstraintWriteGate.Refusal.TRUSTED_SERVICE_REQUIRED, error, id);
+    }
+    var transition = transitionRequest("DELETE");
+    if (transition.refusal() != null) {
+      return transitionRefusal(transition.refusal(), error, id);
+    }
+    Response refusal = refuseWhenWritesDisabled(error);
+    if (refusal != null) {
+      return refusal;
+    }
+    id = linkedDataUtil.resolveResourceId(CedarResourceType.VALUE_CONSTRAINT, id);
+    c.must(id).be(ValidUrl);
+    return deleteArtifactFromDatabase(c, id, CedarErrorKey.VALUE_CONSTRAINT_NOT_FOUND, error);
   }
 
   @PUT
@@ -885,7 +939,10 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
 
     ArtifactWithRevision<JsonNode> created;
     try {
-      created = valueConstraintService.createValueConstraintWithRevision(canonical.deepCopy());
+      created = referenceGuard.write(ValueConstraintReferenceGuard.Referrer.VALUE_CONSTRAINT, canonical, -1L,
+          () -> valueConstraintService.createValueConstraintWithRevision(canonical.deepCopy()));
+    } catch (ArtifactServerResourceNotFoundException e) {
+      return movedOnResponse(id, null);
     } catch (ArtifactRevisionConflictException e) {
       return movedOnResponse(id, null);
     } catch (IllegalArgumentException e) {
@@ -1249,7 +1306,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
    * Refuses a create stating anything but a new draft: a version other than {@code 0.0.1}, a status other than
    * draft, or a predecessor. An absent version or status is the new draft's, and is stated before validation.
    */
-  private @Nullable Response refuseOtherThanNewDraft(ObjectNode document) {
+  private @Nullable Response refuseOtherThanNewDraft(ObjectNode document, boolean copy) {
     JsonNode version = document.get(PAV_VERSION);
     if (isAbsent(version)) {
       document.put(PAV_VERSION, NEW_DRAFT_VERSION);
@@ -1264,7 +1321,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
       return lifecycleRefusal("publicationRefused", BIBO_STATUS,
           "A new value constraint is a draft. It is published by the separate publication transition.");
     }
-    for (String link : List.of(PAV_PREVIOUS_VERSION, PAV_DERIVED_FROM)) {
+    for (String link : copy ? List.of(PAV_PREVIOUS_VERSION) : LINK_KEYS) {
       if (!isAbsent(document.get(link))) {
         return lifecycleRefusal("lifecycleLinkRefused", link,
             "A new value constraint starts its own series, so it has no " + link + ". A successor draft is "
@@ -1274,10 +1331,12 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
     return null;
   }
 
-  private static boolean isNewDraft(JsonNode document) {
+  private static boolean isNewDraft(JsonNode document, @Nullable String sourceId) {
     return NEW_DRAFT_VERSION.equals(document.path(PAV_VERSION).asText(null))
         && DRAFT_STATUS.equals(document.path(BIBO_STATUS).asText(null))
-        && isAbsent(document.get(PAV_PREVIOUS_VERSION)) && isAbsent(document.get(PAV_DERIVED_FROM));
+        && isAbsent(document.get(PAV_PREVIOUS_VERSION))
+        && (sourceId == null ? isAbsent(document.get(PAV_DERIVED_FROM))
+            : sourceId.equals(document.path(PAV_DERIVED_FROM).asText(null)));
   }
 
   /** Refuses a replacement whose version, status or predecessor links differ from the stored revision's. */
@@ -1494,12 +1553,13 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
 
   @Override
   protected void deleteArtifactInService(String id) {
-    throw new UnsupportedOperationException("Value constraints are not deleted through this server");
+    throw new UnsupportedOperationException("Value constraint deletion requires a concrete revision");
   }
 
   @Override
-  protected void deleteArtifactInService(String id, long expectedRevision) {
-    throw new UnsupportedOperationException("Value constraints are not deleted through this server");
+  protected void deleteArtifactInService(String id, long expectedRevision)
+      throws IOException, ArtifactServerResourceNotFoundException {
+    valueConstraintService.deleteValueConstraint(id, expectedRevision, referenceGuard);
   }
 
   @Override

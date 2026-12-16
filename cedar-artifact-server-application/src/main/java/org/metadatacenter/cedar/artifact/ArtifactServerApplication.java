@@ -64,8 +64,9 @@ public class ArtifactServerApplication extends CedarMicroserviceApplicationWithM
         templateService);
     environment.jersey().register(instances);
 
-    // Reads of standalone value constraints, on their own typed route; writes answer an explicit refusal.
-    final ValueConstraintsResource valueConstraints = new ValueConstraintsResource(cedarConfig, valueConstraintService);
+    // The reference guard and schema writers share the same MongoDB collections.
+    final ValueConstraintsResource valueConstraints = new ValueConstraintsResource(cedarConfig, valueConstraintService,
+        valueConstraintReferenceGuard);
     environment.jersey().register(valueConstraints);
 
     final CommandResource commands = new CommandResource(cedarConfig, templateService);

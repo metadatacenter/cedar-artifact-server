@@ -1056,11 +1056,15 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
     }
 
     try {
-      if (precondition.anyCurrentRevision()) {
+      if (precondition.anyCurrentRevision() && artifactType != CedarResourceType.VALUE_CONSTRAINT) {
         deleteArtifactInService(id);
       } else {
         deleteArtifactInService(id, snapshot.revision());
       }
+    } catch (org.metadatacenter.server.dao.ValueConstraintReferencedException e) {
+      // Never disclose the identity, count or permissions of other users' artifacts.
+      return CedarResponse.status(CedarResponseStatus.CONFLICT).id(id).errorKey(notDeletedKey)
+          .message("This revision is still in use and cannot be deleted.").build();
     } catch (TemplateReferencedException e) {
       return referencedTemplateRefusal(id, notDeletedKey, "deleted");
     } catch (ArtifactRevisionConflictException e) {

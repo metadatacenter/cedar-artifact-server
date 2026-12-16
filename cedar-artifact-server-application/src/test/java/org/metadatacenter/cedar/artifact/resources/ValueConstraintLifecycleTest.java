@@ -404,8 +404,7 @@ public class ValueConstraintLifecycleTest extends AbstractRestTest {
     Assertions.assertEquals(published, stored(id));
 
     Response delete = asAuthor(route(id)).delete();
-    assertStatus(405, delete);
-    Assertions.assertEquals("referenceCheckUnavailable", reason(delete));
+    assertStatus(428, delete);
     Assertions.assertEquals(published, stored(id));
   }
 
@@ -550,7 +549,7 @@ public class ValueConstraintLifecycleTest extends AbstractRestTest {
     assertRefused(postPublish, 400, "unexpectedTransition", count, draft.id(), draft.document());
 
     Response delete = asAuthor(route(draft.id()) + "?" + TRANSITION + "=publish").delete();
-    assertStatus(405, delete);
+    assertStatus(400, delete);
     Assertions.assertEquals(draft.document(), stored(draft.id()));
   }
 

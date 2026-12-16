@@ -393,7 +393,7 @@ public class ValueConstraintResourceTest extends AbstractRestTest {
         "create", "definitionWritesDisabled",
         "create of garbage", "definitionWritesDisabled",
         "replace", "definitionWritesDisabled",
-        "delete", "referenceCheckUnavailable",
+        "delete", "definitionWritesDisabled",
         "version predecessor", "lifecycleUnavailable");
 
     for (Map.Entry<String, Response> refusal : refusals.entrySet()) {
