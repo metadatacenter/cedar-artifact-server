@@ -494,7 +494,8 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
     }
     // Only a verified copy can carry source provenance. In particular, this is never a predecessor link.
     String sourceId = copy ? document.path(PAV_DERIVED_FROM).asText(null) : null;
-    if (copy && (!ValueConstraintDocuments.isValueConstraintIri(sourceId) || sourceId.equals(requestedId))) {
+    if (copy && (sourceId == null || !ValueConstraintDocuments.isValueConstraintIri(sourceId)
+        || sourceId.equals(requestedId))) {
       return lifecycleRefusal("invalidCopySource", PAV_DERIVED_FROM, "A copy requires a distinct source revision");
     }
     Response refusal = refuseOtherThanNewDraft(document, copy);
@@ -1052,13 +1053,18 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
         && Boolean.TRUE.equals(request.getAttribute(UserRateLimits.VERIFIED_INTERNAL_SERVICE));
   }
 
+  /** Sets the identifier of a refusal when the request carries one. A create refusal has none to report. */
+  private static CedarResponse.CedarResponseBuilder withId(CedarResponse.CedarResponseBuilder builder,
+                                                           @Nullable String id) {
+    return id == null ? builder : builder.id(id);
+  }
+
   private static Response transitionRefusal(ValueConstraintWriteGate.Refusal refusal, CedarErrorKey errorKey,
                                             @Nullable String id) {
     CedarResponse.CedarResponseBuilder builder =
         refusal == ValueConstraintWriteGate.Refusal.TRUSTED_SERVICE_REQUIRED
             ? CedarResponse.forbidden() : CedarResponse.badRequest();
-    return builder
-        .id(id)
+    return withId(builder, id)
         .errorKey(errorKey)
         .parameter("reason", refusal.code())
         .parameter("path", ValueConstraintWriteGate.TRANSITION_PARAMETER)
@@ -1073,8 +1079,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
         && !ArtifactYamlTranscoder.isYaml(bodyType)) {
       return null;
     }
-    return CedarResponse.unsupportedMediaType()
-        .id(id)
+    return withId(CedarResponse.unsupportedMediaType(), id)
         .errorKey(errorKey)
         .parameter("reason", "jsonBodyRequired")
         .parameter("allowed media types", MediaType.APPLICATION_JSON)
@@ -1174,8 +1179,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
         throw new CedarProcessingException(e);
       }
       if (exists) {
-        return CedarResponse.conflict()
-            .id(id)
+        return withId(CedarResponse.conflict(), id)
             .errorKey(errorKey)
             .parameter("reason", "successorExists")
             .parameter("path", "/" + PAV_PREVIOUS_VERSION)
@@ -1288,8 +1292,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
 
   private static Response transitionBodyRefusal(CedarErrorKey errorKey, @Nullable String id, String reason,
                                                 String key, String message) {
-    return CedarResponse.badRequest()
-        .id(id)
+    return withId(CedarResponse.badRequest(), id)
         .errorKey(errorKey)
         .parameter("reason", reason)
         .parameter("path", "/" + key)
@@ -1506,8 +1509,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
 
   private static Response invalidDocument(CedarErrorKey errorKey, @Nullable String id,
                                           ValueConstraintCodec.InvalidValueConstraintException e) {
-    return CedarResponse.badRequest()
-        .id(id)
+    return withId(CedarResponse.badRequest(), id)
         .header(CustomHttpConstants.HEADER_CEDAR_VALIDATION_STATUS, CedarValidationReport.IS_INVALID)
         .errorKey(errorKey)
         .parameter("reason", e.reason())

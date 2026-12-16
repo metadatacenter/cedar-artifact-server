@@ -871,8 +871,11 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
     return creationProvenanceReplaced ? refuseInvalidNormalizedArtifact(updatedArtifact) : null;
   }
 
-  /** Answers a store failure during the insert or the replacement, the only calls that can raise one. */
-  private Response artifactWriteFailureResponse(String artifactId, CreateOrUpdate createOrUpdate,
+  /**
+   * Answers a store failure during the binding check, the insert or the replacement. The operation is null
+   * when the binding check failed before the write was chosen, and that failure is reported as an update.
+   */
+  private Response artifactWriteFailureResponse(String artifactId, @Nullable CreateOrUpdate createOrUpdate,
                                                 CedarErrorKey notCreatedKey, CedarErrorKey notUpdatedKey,
                                                 Exception exception) {
     CedarResponse.CedarResponseBuilder responseBuilder = CedarResponse.internalServerError()
