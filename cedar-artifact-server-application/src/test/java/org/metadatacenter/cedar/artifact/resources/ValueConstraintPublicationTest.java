@@ -234,6 +234,31 @@ public class ValueConstraintPublicationTest extends ValueConstraintRestSupport {
   }
 
   @Test
+  void booleanSuccessorLeavesThePublishedRevisionIntact() throws Exception {
+    String yaml = """
+        type: value-constraint
+        name: Binary observation
+        description: Records a condition.
+        datatype: xsd:boolean
+        """;
+    Response created = asAuthor(route()).post(Entity.entity(yaml, "application/yaml"));
+    assertStatus(201, created);
+    Draft first = new Draft(json(created), created.getHeaderString(HttpHeaders.ETAG));
+    assertStatus(200, publish(first.id(), first.etag(), publication(first.document(), "1.2.2").toString()));
+    JsonNode pinned = stored(first.id());
+    Assertions.assertEquals(tree("{\"datatype\":\"xsd:boolean\"}"), pinned.path("_valueConstraints"));
+    ObjectNode next = ValueConstraintCodec.requestBodyToJson(yaml, true);
+    next.put("pav:previousVersion", first.id()).put("pav:version", "1.2.3");
+    Response successor = createSuccessor(Entity.json(next.toString()));
+    assertStatus(201, successor);
+    Draft second = new Draft(json(successor), successor.getHeaderString(HttpHeaders.ETAG));
+    Assertions.assertNotEquals(first.id(), second.id());
+    assertStatus(200, publish(second.id(), second.etag(), publication(second.document(), "1.2.3").toString()));
+    Assertions.assertEquals(first.id(), stored(second.id()).path("pav:previousVersion").textValue());
+    Assertions.assertEquals(pinned, stored(first.id()));
+  }
+
+  @Test
   void durationPublicationAndCopyPreserveTheExactBoundsAndUnits() throws Exception {
     String yaml = """
         type: value-constraint

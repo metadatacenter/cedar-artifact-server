@@ -49,12 +49,13 @@ public class ValueConstraintCodecTest {
   @ParameterizedTest
   @ValueSource(strings = {
       "datatype: xsd:duration\nminValue: -PT0.000000000000000001S\nmaxValue: P1M\ncoarsestGranularity: hour\nfinestGranularity: decimalSecond",
+      "datatype: xsd:boolean",
       "datatype: xsd:date\ngranularity: day",
       "datatype: xsd:time\ngranularity: minute\ntimezoneEnabled: false",
       "datatype: xsd:dateTime\ngranularity: second\ntimezoneEnabled: true",
       "datatype: xsd:time"
   })
-  void durationAndTemporalDefinitionsKeepExactlyTheirDeclaredRules(String rules) throws Exception {
+  void scalarDefinitionsKeepExactlyTheirDeclaredRules(String rules) throws Exception {
     String yaml = "type: value-constraint\nname: Visit\ndescription: Record a visit.\n" + rules;
     ObjectNode document = ValueConstraintCodec.requestBodyToJson(yaml, true);
     Assertions.assertEquals("1.7.0", document.path("schema:schemaVersion").asText());
@@ -74,7 +75,10 @@ public class ValueConstraintCodecTest {
   @ValueSource(strings = {"datatype: xsd:date\ngranularity: hour", "datatype: xsd:duration\ngranularity: day",
       "datatype: xsd:duration\nminValue: P1M\nmaxValue: P30D", "datatype: xsd:duration\nminValue: P6W",
       "datatype: xsd:duration\ncoarsestGranularity: minute\nfinestGranularity: hour",
-      "datatype: xsd:duration\ntimezoneEnabled: false"})
+      "datatype: xsd:duration\ntimezoneEnabled: false",
+      "datatype: xsd:boolean\ndefault: false", "datatype: xsd:boolean\nrequired: true",
+      "datatype: xsd:boolean\nminValue: 0", "datatype: xsd:boolean\nregex: .*",
+      "datatype: xsd:boolean\ngranularity: day"})
   void incompatibleDefinitionRulesAreRefused(String rules) {
     Assertions.assertThrows(ValueConstraintCodec.InvalidValueConstraintException.class,
         () -> ValueConstraintCodec.requestBodyToJson("type: value-constraint\nname: Visit\n" + rules, true));
