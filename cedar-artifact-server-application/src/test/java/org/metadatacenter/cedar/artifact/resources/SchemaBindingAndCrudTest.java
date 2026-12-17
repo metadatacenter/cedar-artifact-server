@@ -306,6 +306,50 @@ class SchemaBindingAndCrudTest {
     assertEquals(403, detachResp.getStatus());
     assertEquals("bindingWritesDisabled", errorEntity(detachResp).path("errorReasonKey").asText());
     assertFalse(wrote.get());
+
+    // Internal rollback restore succeeds even when bindingWrites is disabled.
+    TestCrudResource fieldResource = new TestCrudResource(configWithBindingWrites(false), CedarResourceType.FIELD, false);
+    AtomicBoolean restored = new AtomicBoolean(false);
+    fieldResource.updater = (id, content, rev) -> {
+      restored.set(true);
+      return content;
+    };
+    fieldResource.verifyService();
+    MultivaluedHashMap<String, String> restoreQuery = new MultivaluedHashMap<>();
+    restoreQuery.putSingle(org.metadatacenter.util.http.ValueConstraintQuery.RESTORE, "true");
+    fieldResource.uriInfo(defaultUriInfo(restoreQuery));
+    ObjectNode priorBound = boundField(FIELD_ID, VC_ID, VC_VERSION, 3);
+    ObjectNode unboundField = priorBound.deepCopy();
+    unboundField.remove("_valueConstraintRef");
+    unboundField.put("schema:schemaVersion", "1.6.0");
+    Response restoreResp = fieldResource.updateOrCreateArtifactInDatabase(FIELD_ID, unboundField,
+        fieldResource.provenance(), fieldResource.requestContext, CedarErrorKey.TEMPLATE_FIELD_NOT_CREATED,
+        CedarErrorKey.TEMPLATE_FIELD_NOT_UPDATED, false, priorBound, 1L, false);
+    assertEquals(200, restoreResp.getStatus());
+    assertTrue(restored.get());
+  }
+
+  @Test
+  void explicitDetachAllowsRemovingBindingFromDraftField() throws Exception {
+    TestCrudResource resource = new TestCrudResource(configWithBindingWrites(true), CedarResourceType.FIELD, false);
+    ObjectNode prior = boundField(FIELD_ID, VC_ID, VC_VERSION, 3);
+    ObjectNode detached = prior.deepCopy();
+    detached.remove("_valueConstraintRef");
+    detached.put("schema:schemaVersion", "1.6.0");
+    ProvenanceInfo pi = resource.provenance();
+
+    Response silent = resource.updateOrCreateArtifactInDatabase(FIELD_ID, detached, pi, resource.requestContext,
+        CedarErrorKey.TEMPLATE_FIELD_NOT_CREATED, CedarErrorKey.TEMPLATE_FIELD_NOT_UPDATED, false, prior, 2L, false);
+    assertEquals(400, silent.getStatus());
+    assertEquals("bindingDetached", errorEntity(silent).path("errorReasonKey").asText());
+
+    resource.verifyService();
+    MultivaluedHashMap<String, String> detachQuery = new MultivaluedHashMap<>();
+    detachQuery.putSingle(org.metadatacenter.util.http.ValueConstraintQuery.DETACH, "true");
+    resource.uriInfo(defaultUriInfo(detachQuery));
+    Response explicit = resource.updateOrCreateArtifactInDatabase(FIELD_ID, detached, pi, resource.requestContext,
+        CedarErrorKey.TEMPLATE_FIELD_NOT_CREATED, CedarErrorKey.TEMPLATE_FIELD_NOT_UPDATED, false, prior, 2L, false);
+    assertEquals(200, explicit.getStatus());
   }
 
   @Test

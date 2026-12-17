@@ -621,6 +621,11 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
       if (verbatimParam.orElse(false) || c.getIfMatchHeader() != null) {
         return lifecycleRefusal("invalidCopy", PAV_DERIVED_FROM, "A copy only creates a new draft");
       }
+      String collection = linkedDataUtil.getLinkedDataId(CedarResourceType.VALUE_CONSTRAINT, "");
+      if (!id.startsWith(collection)
+          || !id.substring(collection.length()).matches("(?i)[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")) {
+        return CedarResponse.badRequest().errorKey(CedarErrorKey.INVALID_INPUT).message("Invalid identifier").build();
+      }
       // Always insert, never update. A race for this identity is refused by the unique index.
       return createInitialDraft(c, requestBody, true, id);
     }

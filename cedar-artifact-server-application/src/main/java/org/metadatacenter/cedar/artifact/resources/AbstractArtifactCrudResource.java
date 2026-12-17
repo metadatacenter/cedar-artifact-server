@@ -170,10 +170,20 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
       if (query.containsKey(ValueConstraintQuery.OLD_RESOLVE) || query.containsKey(ValueConstraintQuery.OLD_TRANSITION)
           || query.containsKey(ValueConstraintQuery.TRANSITION)
           || (query.containsKey(ValueConstraintQuery.RESOLVE)
-              && !List.of("true").equals(query.get(ValueConstraintQuery.RESOLVE)))) {
+              && !List.of("true").equals(query.get(ValueConstraintQuery.RESOLVE)))
+          || (query.containsKey(ValueConstraintQuery.DETACH)
+              && !List.of("true").equals(query.get(ValueConstraintQuery.DETACH)))
+          || (query.containsKey(ValueConstraintQuery.RESTORE)
+              && !List.of("true").equals(query.get(ValueConstraintQuery.RESTORE)))) {
         return bindingFailure("unexpectedTransition", "");
       }
     }
+    boolean verifiedInternal = request != null
+        && Boolean.TRUE.equals(request.getAttribute(org.metadatacenter.cedar.util.dw.ratelimit.UserRateLimits.VERIFIED_INTERNAL_SERVICE));
+    boolean restore = verifiedInternal && uriInfo != null
+        && List.of("true").equals(uriInfo.getQueryParameters().get(ValueConstraintQuery.RESTORE));
+    // Internal rollback restores a previously persisted pre-image after a failed graph write.
+    if (restore) return null;
     boolean bound = containsBinding(artifact);
     if (!bound && (prior == null || !containsBinding(prior))) return null;
     if (!cedarConfig.getValueConstraintFeatures().isBindingWrites()) {
@@ -181,12 +191,16 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
           .errorReasonKey(CedarErrorReasonKey.BINDING_WRITES_DISABLED)
           .message("Value constraint binding writes are disabled on this deployment").build();
     }
+    boolean detach = verifiedInternal && uriInfo != null
+        && List.of("true").equals(uriInfo.getQueryParameters().get(ValueConstraintQuery.DETACH));
     var findings = ValueConstraintBindingValidator.verifyRetainedBindingsInSchema(prior, artifact, "");
+    if (detach) {
+      findings = findings.stream().filter(f -> !"bindingDetached".equals(f.code())).toList();
+    }
     if (!findings.isEmpty()) return bindingFailure(findings.get(0).code(), findings.get(0).path());
     // The artifact service filter requires the service key. Only the destination-authorized
     // resource service write routes opt in. Never consume a flag from the submitted document.
-    boolean resolve = uriInfo != null && request != null
-        && Boolean.TRUE.equals(request.getAttribute(org.metadatacenter.cedar.util.dw.ratelimit.UserRateLimits.VERIFIED_INTERNAL_SERVICE))
+    boolean resolve = verifiedInternal && uriInfo != null
         && List.of("true").equals(uriInfo.getQueryParameters().get(ValueConstraintQuery.RESOLVE));
     return verifySources(artifact, prior, "", resolve, new java.util.HashMap<>(), 0);
   }
