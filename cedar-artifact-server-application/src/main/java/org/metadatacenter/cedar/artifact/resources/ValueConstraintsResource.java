@@ -1,5 +1,7 @@
 package org.metadatacenter.cedar.artifact.resources;
 
+import org.metadatacenter.util.http.ValueConstraintQuery;
+import org.metadatacenter.http.CedarResponseStatus;
 import com.codahale.metrics.annotation.Timed;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -98,7 +100,7 @@ import static org.metadatacenter.rest.assertion.GenericAssertions.ValidUrl;
  * and version and never a draft, a sibling or the latest. Every read carries the representation's ETag and
  * answers 304 when If-None-Match names it.
  *
- * <p>A draft can be created with POST and replaced with PUT when the deployment enables definition writes, which
+ * <p>A draft can be created with POST or PUT and replaced with PUT when the deployment enables definition writes, which
  * it does not by default. A write reads the body with the artifact library's value-constraint reader and stores
  * the library's rendering of that model, and only once the validator accepts the rendering and it reads back to
  * itself from JSON and from YAML. A create is always a new draft at {@code 0.0.1}. A replacement restates the
@@ -182,7 +184,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
   private static final String YAML = HttpConstants.CONTENT_TYPE_APPLICATION_YAML;
   private static final String YAML_ALIAS = "application/yaml";
 
-  private static final String WRITE_DOCS = " The write is refused with 405 unless the deployment enables definition "
+  private static final String WRITE_DOCS = " The write is refused with 403 unless the deployment enables definition "
       + "writes, which it does not by default. The body is read with the artifact library's value-constraint reader "
       + "and stored as the library renders it, once the validator accepts it.";
 
@@ -217,7 +219,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
   @Produces({MediaType.APPLICATION_JSON, YAML, YAML_ALIAS})
   @Operation(summary = "Get a value constraint",
       description = "Get a value constraint revision by identifier. " + ArtifactApiDocs.READ_FORMAT + " With "
-          + "version, answer only the published revision with exactly that identifier and version, as JSON. A "
+          + "exact_version, answer only the published revision with exactly that identifier and version, as JSON. A "
           + "draft, another version and an unknown identifier all answer 404.")
   @ApiResponses({
       @ApiResponse(responseCode = "200", description = "The stored value constraint",
@@ -246,11 +248,17 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
           schema = @Schema(type = "string", pattern = ArtifactApiDocs.ID_PATTERN))
       @PathParam(PP_ID) String id,
       @Parameter(description = "The exact published version to read, such as 1.2.2.")
-      @QueryParam(QP_VERSION) @Nullable String versionParam,
+      @QueryParam(ValueConstraintQuery.EXACT_VERSION) @Nullable String versionParam,
       @Parameter(description = ArtifactApiDocs.COMPACT_ON_READ)
       @QueryParam(QP_COMPACT) Optional<Boolean> compactParam) throws CedarException {
-    // A plain String, not an Optional: Jersey turns an empty value into an empty Optional, which would answer
-    // "?version=" with the latest revision. Any version parameter, even an empty one, asks for an exact revision.
+    // Jersey can collapse blank selectors. Check presence and multiplicity before choosing the ordinary read.
+    // An invalid selector uses the same authorized, non-disclosing 404 as a missing published version.
+    var query = uriInfo == null ? null : uriInfo.getQueryParameters();
+    if (query != null && (query.containsKey(QP_VERSION)
+        || (query.containsKey(ValueConstraintQuery.EXACT_VERSION)
+        && (versionParam == null || query.get(ValueConstraintQuery.EXACT_VERSION).size() != 1)))) {
+      return findPublishedValueConstraint(id, "");
+    }
     if (versionParam != null) {
       return findPublishedValueConstraint(id, versionParam);
     }
@@ -442,8 +450,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
           description = "The body is empty or malformed, carries an identifier, states a lifecycle other than a new "
               + "draft, or failed validation"),
       @ApiResponse(responseCode = "401", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Unauthorized"),
-      @ApiResponse(responseCode = "403", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Forbidden"),
-      @ApiResponse(responseCode = "405", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Definition writes are disabled in this deployment"),
+      @ApiResponse(responseCode = "403", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Forbidden or definition writes disabled"),
       @ApiResponse(responseCode = "415", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Unsupported media type"),
       @ApiResponse(responseCode = "500", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Internal server error")
   })
@@ -535,8 +542,8 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
     }
     JsonNode stored = created.content();
     MongoUtils.removeIdField(stored);
-    URI location = CedarUrlUtil.getIdURI(uriInfo,
-        linkedDataUtil.resourcePathId(CedarResourceType.VALUE_CONSTRAINT, id));
+    URI location = requestedId == null ? CedarUrlUtil.getIdURI(uriInfo,
+        linkedDataUtil.resourcePathId(CedarResourceType.VALUE_CONSTRAINT, id)) : uriInfo.getAbsolutePath();
     return negotiateWriteResponse(CedarResponse.created(location)
         .header(HttpHeaders.ETAG, etag(created.revision()))
         .header(CustomHttpConstants.HEADER_CEDAR_VALIDATION_STATUS, CedarValidationReport.IS_VALID)
@@ -549,13 +556,13 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
   @Path("/{id}")
   @Produces({MediaType.APPLICATION_JSON, YAML, YAML_ALIAS})
   @Consumes({MediaType.APPLICATION_JSON, YAML, YAML_ALIAS})
-  @Parameter(name = "If-Match", in = ParameterIn.HEADER, required = true,
-      description = ArtifactApiDocs.IF_MATCH_REQUIRED, schema = @Schema(type = "string"))
-  @Operation(summary = "Replace a value constraint draft",
-      description = "Replace a stored value constraint draft. " + ArtifactApiDocs.BODY_FORMAT + " The replacement "
+  @Parameter(name = "If-Match", in = ParameterIn.HEADER,
+      description = ArtifactApiDocs.IF_MATCH_FOR_CREATE_OR_REPLACE, schema = @Schema(type = "string"))
+  @Operation(summary = "Create or replace a value constraint draft",
+      description = "Create a 0.0.1 draft at an unused matching ID without If-Match, or replace a stored draft. " + ArtifactApiDocs.BODY_FORMAT + " The replacement "
           + "is conditional, so the current ETag must be supplied in If-Match. The body restates the stored version, "
           + "status and predecessor links unchanged, since a replacement changes no lifecycle. A published revision "
-          + "can not be replaced. A value constraint is created with POST, not at a supplied identifier." + WRITE_DOCS)
+          + "can not be replaced." + WRITE_DOCS)
   @RequestBody(required = true, description = "The value constraint to store at that identifier.",
       content = {
           @Content(mediaType = MediaType.APPLICATION_JSON,
@@ -576,13 +583,15 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
               @Header(name = "CEDAR-Validation-Status", description = ArtifactApiDocs.VALIDATION_STATUS,
                   schema = @Schema(type = "string"))
           }),
+      @ApiResponse(responseCode = "201", description = "Created initial draft",
+          content = @Content(schema = @Schema(implementation = SchemaArtifactDocument.class)),
+          headers = @Header(name = "ETag", description = ArtifactApiDocs.ETAG, schema = @Schema(type = "string"))),
       @ApiResponse(responseCode = "400", content = @Content(schema = @Schema(implementation = CedarError.class)),
           description = "The body is empty or malformed, names another identifier or changes the lifecycle, the "
               + "stored revision is published, or the body failed validation"),
       @ApiResponse(responseCode = "401", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Unauthorized"),
-      @ApiResponse(responseCode = "403", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Forbidden"),
+      @ApiResponse(responseCode = "403", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Forbidden or definition writes disabled"),
       @ApiResponse(responseCode = "404", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "No value constraint has this identifier"),
-      @ApiResponse(responseCode = "405", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Definition writes are disabled in this deployment"),
       @ApiResponse(responseCode = "412", content = @Content(schema = @Schema(implementation = CedarError.class)), description = ArtifactApiDocs.PRECONDITION_FAILED),
       @ApiResponse(responseCode = "415", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Unsupported media type"),
       @ApiResponse(responseCode = "428", content = @Content(schema = @Schema(implementation = CedarError.class)), description = ArtifactApiDocs.PRECONDITION_REQUIRED),
@@ -630,19 +639,20 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
       throw new CedarProcessingException(e);
     }
     if (snapshot == null) {
-      // A PUT to an absent identifier would create: authorize and gate it as a create, then refuse it, because
-      // only POST mints a value-constraint identifier and starts a series.
       c.must(c.user()).have(CedarPermission.VALUE_CONSTRAINT_CREATE);
       Response refusal = refuseWhenWritesDisabled(CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED);
       if (refusal != null) {
         return refusal;
       }
-      return CedarResponse.notFound()
-          .id(id)
-          .errorKey(CedarErrorKey.VALUE_CONSTRAINT_NOT_FOUND)
-          .message("No value constraint has this identifier. A value constraint is created with POST, which mints "
-              + "its identifier, and PUT replaces an existing draft.")
-          .build();
+      rejectCompactOnWriteOperations(compactParam);
+      if (verbatimParam.orElse(false)) return verbatimRefusal(id);
+      if (c.getIfMatchHeader() != null && !c.getIfMatchHeader().isBlank()) return movedOnResponse(id, null);
+      String collection = linkedDataUtil.getLinkedDataId(CedarResourceType.VALUE_CONSTRAINT, "");
+      if (!id.startsWith(collection)
+          || !id.substring(collection.length()).matches("(?i)[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")) {
+        return CedarResponse.badRequest().errorKey(CedarErrorKey.INVALID_INPUT).message("Invalid identifier").build();
+      }
+      return createInitialDraft(c, requestBody, false, id);
     }
     c.must(c.user()).have(CedarPermission.VALUE_CONSTRAINT_UPDATE);
     Response refusal = refuseWhenWritesDisabled(CedarErrorKey.VALUE_CONSTRAINT_NOT_UPDATED);
@@ -1041,6 +1051,13 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
   private ValueConstraintWriteGate.TransitionRequest transitionRequest(String method) {
     List<String> values = uriInfo == null ? null
         : uriInfo.getQueryParameters().get(ValueConstraintWriteGate.TRANSITION_PARAMETER);
+    if (uriInfo != null && (uriInfo.getQueryParameters().containsKey(ValueConstraintQuery.OLD_TRANSITION)
+        || uriInfo.getQueryParameters().containsKey(ValueConstraintQuery.EXACT_VERSION)
+        || uriInfo.getQueryParameters().containsKey(QP_VERSION)
+        || uriInfo.getQueryParameters().containsKey(ValueConstraintQuery.OLD_RESOLVE)
+        || uriInfo.getQueryParameters().containsKey(ValueConstraintQuery.RESOLVE))) {
+      return new ValueConstraintWriteGate.TransitionRequest(null, ValueConstraintWriteGate.Refusal.UNEXPECTED_TRANSITION);
+    }
     return ValueConstraintWriteGate.transition(method, values, verifiedInternalService());
   }
 
@@ -1066,7 +1083,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
             ? CedarResponse.forbidden() : CedarResponse.badRequest();
     return withId(builder, id)
         .errorKey(errorKey)
-        .parameter("reason", refusal.code())
+        .errorReasonKey(CedarErrorReasonKey.fromCode(refusal.code()))
         .parameter("path", ValueConstraintWriteGate.TRANSITION_PARAMETER)
         .message(refusal.message())
         .build();
@@ -1081,7 +1098,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
     }
     return withId(CedarResponse.unsupportedMediaType(), id)
         .errorKey(errorKey)
-        .parameter("reason", "jsonBodyRequired")
+        .errorReasonKey(CedarErrorReasonKey.JSON_BODY_REQUIRED)
         .parameter("allowed media types", MediaType.APPLICATION_JSON)
         .message("A lifecycle transition carries a JSON body")
         .build();
@@ -1181,7 +1198,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
       if (exists) {
         return withId(CedarResponse.conflict(), id)
             .errorKey(errorKey)
-            .parameter("reason", "successorExists")
+            .errorReasonKey(CedarErrorReasonKey.SUCCESSOR_EXISTS)
             .parameter("path", "/" + PAV_PREVIOUS_VERSION)
             .message("The value constraint " + previousId + " already has a successor")
             .build();
@@ -1294,7 +1311,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
                                                 String key, String message) {
     return withId(CedarResponse.badRequest(), id)
         .errorKey(errorKey)
-        .parameter("reason", reason)
+        .errorReasonKey(CedarErrorReasonKey.fromCode(reason))
         .parameter("path", "/" + key)
         .message(message)
         .build();
@@ -1311,7 +1328,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
         .id(id)
         .header(HttpHeaders.ETAG, etag(revision))
         .errorKey(CedarErrorKey.PUBLISHED_ARTIFACT_CAN_NOT_BE_CHANGED)
-        .parameter("reason", "alreadyPublished")
+        .errorReasonKey(CedarErrorReasonKey.ALREADY_PUBLISHED)
         .parameter("version", current.path(PAV_VERSION).asText(null))
         .message("The value constraint revision is already published and can not be changed. A publisher whose "
             + "earlier attempt may have succeeded reads this revision to reconcile its own records.")
@@ -1344,10 +1361,12 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
 
   // ---------------------------------------------------------------------------------------------- write steps
 
-  /** 405 when the deployment has not enabled definition writes. Called only after authorization. */
+  /** 403 when the deployment has not enabled definition writes. Called only after authorization. */
   private @Nullable Response refuseWhenWritesDisabled(CedarErrorKey errorKey) {
     ValueConstraintWriteGate.Refusal refusal = ValueConstraintWriteGate.refusal(cedarConfig.getValueConstraintFeatures());
-    return refusal == null ? null : methodNotAllowed(refusal, errorKey, "");
+    return refusal == null ? null : CedarResponse.status(CedarResponseStatus.FORBIDDEN)
+        .errorKey(errorKey).errorReasonKey(CedarErrorReasonKey.fromCode(refusal.code()))
+        .message(refusal.message()).build();
   }
 
   /**
@@ -1361,7 +1380,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
     return CedarResponse.methodNotAllowed()
         .header(HttpHeaders.ALLOW, allowed)
         .errorKey(errorKey)
-        .parameter("reason", refusal.code())
+        .errorReasonKey(CedarErrorReasonKey.fromCode(refusal.code()))
         .message(refusal.message())
         .build();
   }
@@ -1423,7 +1442,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
         return CedarResponse.badRequest()
             .id(id)
             .errorKey(CedarErrorKey.VALUE_CONSTRAINT_NOT_UPDATED)
-            .parameter("reason", "lifecycleChangeRefused")
+            .errorReasonKey(CedarErrorReasonKey.LIFECYCLE_CHANGE_REFUSED)
             .parameter("path", "/" + key)
             .message("A replacement changes no lifecycle, so " + key + " must restate the stored value "
                 + (isAbsent(stored) ? "(none)" : stored.toString()))
@@ -1484,7 +1503,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
           .id(id)
           .header(CustomHttpConstants.HEADER_CEDAR_VALIDATION_STATUS, CedarValidationReport.IS_INVALID)
           .errorKey(CedarErrorKey.INVALID_DATA)
-          .parameter("reason", "roundTripFailed")
+          .errorReasonKey(CedarErrorReasonKey.ROUND_TRIP_FAILED)
           .message(roundTripFailure)
           .build());
     }
@@ -1512,7 +1531,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
     return withId(CedarResponse.badRequest(), id)
         .header(CustomHttpConstants.HEADER_CEDAR_VALIDATION_STATUS, CedarValidationReport.IS_INVALID)
         .errorKey(errorKey)
-        .parameter("reason", e.reason())
+        .errorReasonKey(CedarErrorReasonKey.fromCode(e.reason()))
         .parameter("path", e.path())
         .message(e.getMessage())
         .build();
@@ -1521,7 +1540,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
   private static Response lifecycleRefusal(String reason, String key, String message) {
     return CedarResponse.badRequest()
         .errorKey(CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED)
-        .parameter("reason", reason)
+        .errorReasonKey(CedarErrorReasonKey.fromCode(reason))
         .parameter("path", "/" + key)
         .message(message)
         .build();

@@ -220,7 +220,7 @@ public class ValueConstraintWriteTest extends AbstractRestTest {
     String entity = response.readEntity(String.class);
     Assertions.assertEquals(400, response.getStatus(), entity);
     if (reason != null) {
-      Assertions.assertEquals(reason, JsonMapper.STRICT_MAPPER.readTree(entity).path("parameters").path("reason").asText(),
+      Assertions.assertEquals(reason, JsonMapper.STRICT_MAPPER.readTree(entity).path("errorReasonKey").asText(),
           entity);
     }
     Assertions.assertEquals(countBefore, storedCount(), "a refused write changed the store");
@@ -241,14 +241,14 @@ public class ValueConstraintWriteTest extends AbstractRestTest {
     long before = fields.countDocuments();
     try (Response result = asAuthor(baseTestUrl + "/template-fields").post(Entity.json(field.toString()))) {
       assertStatus(403, result);
-      Assertions.assertEquals("bindingWritesDisabled", json(result).at("/parameters/reason").asText());
+      Assertions.assertEquals("bindingWritesDisabled", json(result).at("/errorReasonKey").asText());
     }
     String id = TestUtil.getCedarConfig().getLinkedDataUtil().buildNewLinkedDataId(CedarResourceType.FIELD);
     field.put(LinkedData.ID, id);
     String url = baseTestUrl + "/template-fields/" + URLEncoder.encode(id, StandardCharsets.UTF_8);
     try (Response result = asAuthor(url).put(Entity.json(field.toString()))) {
       assertStatus(403, result);
-      Assertions.assertEquals("bindingWritesDisabled", json(result).at("/parameters/reason").asText());
+      Assertions.assertEquals("bindingWritesDisabled", json(result).at("/errorReasonKey").asText());
     }
     Assertions.assertEquals(before, fields.countDocuments());
 
@@ -313,9 +313,8 @@ public class ValueConstraintWriteTest extends AbstractRestTest {
     definitionWrites(false);
     long count = storedCount();
     Response response = post(newDraftJson().toString(), MediaType.APPLICATION_JSON);
-    Assertions.assertEquals(405, response.getStatus());
-    Assertions.assertEquals("GET, HEAD", response.getHeaderString(HttpHeaders.ALLOW));
-    Assertions.assertEquals("definitionWritesDisabled", json(response).path("parameters").path("reason").asText());
+    Assertions.assertEquals(403, response.getStatus());
+    Assertions.assertEquals("definitionWritesDisabled", json(response).path("errorReasonKey").asText());
     Assertions.assertEquals(count, storedCount());
   }
 
@@ -608,13 +607,36 @@ public class ValueConstraintWriteTest extends AbstractRestTest {
   }
 
   @Test
-  public void aReplacementCanNotCreate() throws Exception {
+  public void ordinaryPutInsertsOnceAtTheRequestedIdentity() throws Exception {
+    String id = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.VALUE_CONSTRAINT);
+    ObjectNode body = newDraftJson();
+    body.put(LinkedData.ID, linkedDataUtil.buildNewLinkedDataId(CedarResourceType.VALUE_CONSTRAINT));
+    assertStatus(400, asAuthor(route(id)).put(Entity.json(body.toString())));
+    body.put(LinkedData.ID, id);
+    long before = storedCount();
+    for (String query : List.of("?valueConstraintTransition=copy", "?resolveBindings=true",
+        "?value_constraint_transition=publish&valueConstraintTransition=copy")) {
+      assertStatus(400, asAuthor(route(id) + query).put(Entity.json(body.toString())));
+    }
+    assertStatus(412, asAuthor(route(id)).header(HttpHeaders.IF_MATCH, "\"1\"").put(Entity.json(body.toString())));
+    Assertions.assertEquals(before, storedCount());
+    assertNewDraft(asAuthor(route(id)).put(Entity.json(body.toString())), "Specimen identifier");
+    var created = service.findValueConstraintWithRevision(id);
+    Assertions.assertTrue(created.content().path("pav:previousVersion").isMissingNode()
+        || created.content().path("pav:previousVersion").isNull());
+    assertStatus(428, asAuthor(route(id)).put(Entity.json(body.toString())));
+    Assertions.assertEquals(created.revision(), service.findValueConstraintWithRevision(id).revision());
+    Assertions.assertEquals(before + 1, storedCount());
+  }
+
+  @Test
+  public void aConditionalReplacementCanNotCreate() throws Exception {
     long count = storedCount();
     String absent = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.VALUE_CONSTRAINT);
     ObjectNode body = newDraftJson();
     body.put(LinkedData.ID, absent);
     Response response = asAuthor(route(absent)).header(HttpHeaders.IF_MATCH, "*").put(Entity.json(body.toString()));
-    Assertions.assertEquals(404, response.getStatus());
+    Assertions.assertEquals(412, response.getStatus());
     response.close();
     Assertions.assertEquals(count, storedCount());
   }

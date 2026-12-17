@@ -74,12 +74,12 @@ public class ValueConstraintUpdateTest extends ValueConstraintRestSupport {
       assertStatus(400, response);
       JsonNode error = json(response);
       Assertions.assertEquals(CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED.getValue(), error.path("errorKey").asText());
-      Assertions.assertEquals("invalidCopy", error.at("/parameters/reason").asText());
+      Assertions.assertEquals("invalidCopy", error.at("/errorReasonKey").asText());
     }
 
     Response selfSourced = copy(id, copyBody(id, id));
     assertStatus(400, selfSourced);
-    Assertions.assertEquals("invalidCopySource", json(selfSourced).at("/parameters/reason").asText());
+    Assertions.assertEquals("invalidCopySource", json(selfSourced).at("/errorReasonKey").asText());
 
     Assertions.assertEquals(count, storedCount(), "a refused copy changed the store");
     Assertions.assertNull(snapshot(id), "a refused copy stored a document");
@@ -110,11 +110,10 @@ public class ValueConstraintUpdateTest extends ValueConstraintRestSupport {
     long count = storedCount();
 
     Response response = copy(id, copyBody(id, source.id()));
-    assertStatus(405, response);
-    Assertions.assertEquals("GET, HEAD", response.getHeaderString(HttpHeaders.ALLOW));
+    assertStatus(403, response);
     JsonNode error = json(response);
     Assertions.assertEquals(CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED.getValue(), error.path("errorKey").asText());
-    Assertions.assertEquals("definitionWritesDisabled", error.at("/parameters/reason").asText());
+    Assertions.assertEquals("definitionWritesDisabled", error.at("/errorReasonKey").asText());
     Assertions.assertEquals(count, storedCount());
   }
 
@@ -127,11 +126,11 @@ public class ValueConstraintUpdateTest extends ValueConstraintRestSupport {
     long count = storedCount();
 
     Response response = asAuthor(route(absent)).header(HttpHeaders.IF_MATCH, "*").put(Entity.json(body.toString()));
-    assertStatus(405, response);
+    assertStatus(403, response);
     JsonNode error = json(response);
     Assertions.assertEquals(CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED.getValue(), error.path("errorKey").asText(),
         "a PUT that would create is refused under the create key, not the update key");
-    Assertions.assertEquals("definitionWritesDisabled", error.at("/parameters/reason").asText());
+    Assertions.assertEquals("definitionWritesDisabled", error.at("/errorReasonKey").asText());
     Assertions.assertEquals(count, storedCount());
   }
 
@@ -145,7 +144,7 @@ public class ValueConstraintUpdateTest extends ValueConstraintRestSupport {
     assertStatus(400, response);
     JsonNode error = json(response);
     Assertions.assertEquals(CedarErrorKey.VALUE_CONSTRAINT_NOT_UPDATED.getValue(), error.path("errorKey").asText());
-    Assertions.assertEquals("malformedJson", error.at("/parameters/reason").asText());
+    Assertions.assertEquals("malformedJson", error.at("/errorReasonKey").asText());
 
     ArtifactWithRevision<JsonNode> after = snapshot(draft.id());
     Assertions.assertEquals(before.revision(), after.revision());
@@ -194,10 +193,10 @@ public class ValueConstraintUpdateTest extends ValueConstraintRestSupport {
   public void theInventoryIsClosedWhileDefinitionWritesAreDisabled() throws Exception {
     definitionWrites(false);
     Response response = inventory(newValueConstraintIds(1));
-    assertStatus(405, response);
+    assertStatus(403, response);
     JsonNode error = json(response);
     Assertions.assertEquals(CedarErrorKey.VALUE_CONSTRAINT_NOT_DELETED.getValue(), error.path("errorKey").asText());
-    Assertions.assertEquals("definitionWritesDisabled", error.at("/parameters/reason").asText());
+    Assertions.assertEquals("definitionWritesDisabled", error.at("/errorReasonKey").asText());
   }
 
   @Test
@@ -226,8 +225,8 @@ public class ValueConstraintUpdateTest extends ValueConstraintRestSupport {
     definitionWrites(false);
     Response refused = reservation(Map.of("operation", UUID.randomUUID().toString(), "ids", List.of(draft.id()),
         "release", false));
-    assertStatus(405, refused);
-    Assertions.assertEquals("definitionWritesDisabled", json(refused).at("/parameters/reason").asText());
+    assertStatus(403, refused);
+    Assertions.assertEquals("definitionWritesDisabled", json(refused).at("/errorReasonKey").asText());
 
     assertStatus(204, reservation(Map.of("operation", operation, "ids", List.of(), "release", true)));
     definitionWrites(true);

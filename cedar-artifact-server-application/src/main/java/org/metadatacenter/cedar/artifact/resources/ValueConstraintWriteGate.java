@@ -1,5 +1,6 @@
 package org.metadatacenter.cedar.artifact.resources;
 
+import org.metadatacenter.util.http.ValueConstraintQuery;
 import org.jspecify.annotations.Nullable;
 import org.metadatacenter.config.ValueConstraintFeaturesConfig;
 
@@ -25,7 +26,7 @@ import java.util.List;
 final class ValueConstraintWriteGate {
 
   /** The internal query parameter that names a lifecycle transition. A caller's request never carries it here. */
-  static final String TRANSITION_PARAMETER = "valueConstraintTransition";
+  static final String TRANSITION_PARAMETER = ValueConstraintQuery.TRANSITION;
 
   /** Why a write is refused. The code is the stable machine-readable reason a refusal carries. */
   enum Refusal {

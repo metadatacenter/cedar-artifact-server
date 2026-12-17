@@ -32,7 +32,7 @@ public class ValueConstraintPublicationTest extends ValueConstraintRestSupport {
                                  String id, JsonNode before) throws IOException {
     assertStatus(status, response);
     JsonNode error = json(response);
-    Assertions.assertEquals(reason, error.path("parameters").path("reason").asText(), error.toString());
+    Assertions.assertEquals(reason, error.path("errorReasonKey").asText(), error.toString());
     if (path != null) {
       Assertions.assertEquals(path, error.path("parameters").path("path").asText(), error.toString());
     }

@@ -64,7 +64,7 @@ class ArtifactServiceBoundaryTest extends AbstractRestTest {
     // Deliberately no graph nodes: diagnostics must count orphaned storage records too.
     var types = List.of(org.metadatacenter.model.CedarResourceType.FIELD,
         org.metadatacenter.model.CedarResourceType.ELEMENT, org.metadatacenter.model.CedarResourceType.TEMPLATE,
-        org.metadatacenter.model.CedarResourceType.INSTANCE);
+        org.metadatacenter.model.CedarResourceType.INSTANCE, org.metadatacenter.model.CedarResourceType.VALUE_CONSTRAINT);
     String marker = java.util.UUID.randomUUID().toString();
     try {
       for (var type : types) {
@@ -74,7 +74,7 @@ class ArtifactServiceBoundaryTest extends AbstractRestTest {
       var result = send("GET", path, key, admin);
       assertEquals(200, result.statusCode(), result.body());
       var counts = org.metadatacenter.util.json.JsonMapper.STRICT_MAPPER.readTree(result.body());
-      for (String kind : List.of("field", "element", "template", "instance")) {
+      for (String kind : List.of("field", "element", "template", "instance", "valueConstraint")) {
         assertEquals(before.path(kind).longValue() + 1, counts.path(kind).longValue(), kind);
       }
     } finally {

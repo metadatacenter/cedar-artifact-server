@@ -59,7 +59,7 @@ public class ValueConstraintLifecycleTest extends AbstractRestTest {
 
   private static final String FIXTURES = "value-constraints/definitions/";
   private static final String YAML = "application/yaml";
-  private static final String TRANSITION = "valueConstraintTransition";
+  private static final String TRANSITION = "value_constraint_transition";
   private static final String PUBLISHED_ID =
       "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000001";
 
@@ -168,7 +168,7 @@ public class ValueConstraintLifecycleTest extends AbstractRestTest {
   }
 
   private static String reason(Response response) throws IOException {
-    return json(response).path("parameters").path("reason").asText();
+    return json(response).path("errorReasonKey").asText();
   }
 
   /** The refusal has the status and reason, and the store holds what it held before. */
@@ -265,7 +265,7 @@ public class ValueConstraintLifecycleTest extends AbstractRestTest {
     Assertions.assertEquals(draft.document().get("_valueConstraints"), stored.get("_valueConstraints"));
     assertModelAndValidity(stored);
 
-    Response exact = asAuthor(route(draft.id()) + "?version=1.2.2").get();
+    Response exact = asAuthor(route(draft.id()) + "?exact_version=1.2.2").get();
     assertStatus(200, exact);
     Assertions.assertEquals(stored, json(exact), "the exact published revision is readable by version");
   }
@@ -488,6 +488,23 @@ public class ValueConstraintLifecycleTest extends AbstractRestTest {
   }
 
   @Test
+  public void competingCreatesAtOneSuppliedIdentityStoreOnlyTheWinningDraft() throws Exception {
+    String id = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.VALUE_CONSTRAINT);
+    long count = storedCount();
+    ObjectNode left = newDraftJson().put(LinkedData.ID, id).put("schema:name", "First draft");
+    ObjectNode right = left.deepCopy().put("schema:name", "Second draft");
+    Race result = race(
+        () -> asAuthor(route(id)).put(Entity.json(left.toString())),
+        () -> asAuthor(route(id)).put(Entity.json(right.toString())), 201);
+    // A collision at insert fails the precondition. A later arrival sees the existing draft
+    // and must supply its ETag before making any change.
+    Assertions.assertTrue(result.loserStatus() == 412 || result.loserStatus() == 428, result.refusal().toString());
+    Assertions.assertEquals(result.firstWon() ? "First draft" : "Second draft", result.winner().path("schema:name").asText());
+    Assertions.assertEquals(result.winner(), stored(id));
+    Assertions.assertEquals(count + 1, storedCount());
+  }
+
+  @Test
   public void competingEditsWithTheSameTagCommitOnlyTheWinningBody() throws Exception {
     Draft draft = createTextDraft();
     long count = storedCount();
@@ -514,7 +531,7 @@ public class ValueConstraintLifecycleTest extends AbstractRestTest {
         () -> createSuccessor(successorBody(id, "2.0.0")), 201);
     // The losing request can see the winner in the lookup or collide at the unique predecessor index.
     if (result.loserStatus() == 409) {
-      Assertions.assertEquals("successorExists", result.refusal().at("/parameters/reason").asText());
+      Assertions.assertEquals("successorExists", result.refusal().at("/errorReasonKey").asText());
     } else {
       Assertions.assertEquals(412, result.loserStatus(), result.refusal().toString());
       Assertions.assertEquals(CedarErrorKey.ARTIFACT_HAS_MOVED_ON.getValue(), result.refusal().path("errorKey").asText());
@@ -633,9 +650,9 @@ public class ValueConstraintLifecycleTest extends AbstractRestTest {
     definitionWrites(false);
     long count = storedCount();
     Response publication = publish(draft.id(), draft.etag(), publication(draft.document(), "1.0.0"));
-    assertRefused(publication, 405, "definitionWritesDisabled", count, draft.id(), draft.document());
+    assertRefused(publication, 403, "definitionWritesDisabled", count, draft.id(), draft.document());
     Response successor = createSuccessor(successorBody(previousId, "2.0.0"));
-    assertRefused(successor, 405, "definitionWritesDisabled", count, null, null);
+    assertRefused(successor, 403, "definitionWritesDisabled", count, null, null);
   }
 
   @Test

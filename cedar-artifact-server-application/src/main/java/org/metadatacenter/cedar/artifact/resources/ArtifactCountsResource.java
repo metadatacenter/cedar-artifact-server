@@ -24,6 +24,7 @@ import static org.metadatacenter.rest.assertion.GenericAssertions.LoggedIn;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import org.metadatacenter.server.service.TemplateFieldService;
+import org.metadatacenter.server.service.ValueConstraintService;
 import org.metadatacenter.server.service.TemplateElementService;
 import org.metadatacenter.server.service.TemplateService;
 import org.metadatacenter.server.service.TemplateInstanceService;
@@ -48,10 +49,13 @@ public class ArtifactCountsResource extends CedarMicroserviceResource {
   private final TemplateService<String, JsonNode> templates;
   private final TemplateInstanceService<String, JsonNode> instances;
 
+  private final ValueConstraintService<String, JsonNode> constraints;
+
   public ArtifactCountsResource(CedarConfig config, TemplateFieldService<String, JsonNode> fields,
       TemplateElementService<String, JsonNode> elements, TemplateService<String, JsonNode> templates,
-      TemplateInstanceService<String, JsonNode> instances) {
+      TemplateInstanceService<String, JsonNode> instances, ValueConstraintService<String, JsonNode> constraints) {
     super(config);
+    this.constraints = constraints;
     this.fields = fields;
     this.elements = elements;
     this.templates = templates;
@@ -64,7 +68,7 @@ public class ArtifactCountsResource extends CedarMicroserviceResource {
     var c = buildRequestContext();
     c.must(c.user()).be(LoggedIn);
     c.must(c.user()).have(CedarPermission.MONITOR_READ);
-    return Response.ok(new ArtifactCounts(fields.count(), elements.count(), templates.count(), instances.count()))
+    return Response.ok(new ArtifactCounts(fields.count(), elements.count(), templates.count(), instances.count(), constraints.count()))
         .header("Cache-Control", "no-store").build();
   }
 }

@@ -4258,7 +4258,7 @@
         "tags" : [ "Value constraints" ]
       },
       "post" : {
-        "description" : "Create a value constraint as a new draft at version 0.0.1. The body may be JSON or YAML, selected by the Content-Type header. A YAML body must be the full or minimal form. The server mints the identifier, so a JSON body states \"@id\": null and a YAML body states no id. A body stating another version, the published status or a predecessor is refused. The write is refused with 405 unless the deployment enables definition writes, which it does not by default. The body is read with the artifact library's value-constraint reader and stored as the library renders it, once the validator accepts it.",
+        "description" : "Create a value constraint as a new draft at version 0.0.1. The body may be JSON or YAML, selected by the Content-Type header. A YAML body must be the full or minimal form. The server mints the identifier, so a JSON body states \"@id\": null and a YAML body states no id. A body stating another version, the published status or a predecessor is refused. The write is refused with 403 unless the deployment enables definition writes, which it does not by default. The body is read with the artifact library's value-constraint reader and stored as the library renders it, once the validator accepts it.",
         "operationId" : "createValueConstraint",
         "parameters" : [ {
           "description" : "Not supported on writes, and rejected with 400. A write response always renders the full form, and the compact form can not be stored.",
@@ -4391,27 +4391,7 @@
                 }
               }
             },
-            "description" : "Forbidden"
-          },
-          "405" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/CedarError"
-                }
-              },
-              "application/x-yaml" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/CedarError"
-                }
-              },
-              "application/yaml" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/CedarError"
-                }
-              }
-            },
-            "description" : "Definition writes are disabled in this deployment"
+            "description" : "Forbidden or definition writes disabled"
           },
           "415" : {
             "content" : {
@@ -4464,7 +4444,7 @@
     },
     "/value-constraints/{id}" : {
       "get" : {
-        "description" : "Get a value constraint revision by identifier. Served as JSON or YAML, selected by the Accept header. With version, answer only the published revision with exactly that identifier and version, as JSON. A draft, another version and an unknown identifier all answer 404.",
+        "description" : "Get a value constraint revision by identifier. Served as JSON or YAML, selected by the Accept header. With exact_version, answer only the published revision with exactly that identifier and version, as JSON. A draft, another version and an unknown identifier all answer 404.",
         "operationId" : "findValueConstraint",
         "parameters" : [ {
           "description" : "Output representation; overrides Accept. Unknown or repeated values return 400. `rdf-nquad` returns 406, since only instances have an RDF N-Quads representation.",
@@ -4493,7 +4473,7 @@
         }, {
           "description" : "The exact published version to read, such as 1.2.2.",
           "in" : "query",
-          "name" : "version",
+          "name" : "exact_version",
           "schema" : {
             "type" : "string"
           }
@@ -4683,13 +4663,12 @@
         "tags" : [ "Value constraints" ]
       },
       "put" : {
-        "description" : "Replace a stored value constraint draft. The body may be JSON or YAML, selected by the Content-Type header. A YAML body must be the full or minimal form. The replacement is conditional, so the current ETag must be supplied in If-Match. The body restates the stored version, status and predecessor links unchanged, since a replacement changes no lifecycle. A published revision can not be replaced. A value constraint is created with POST, not at a supplied identifier. The write is refused with 405 unless the deployment enables definition writes, which it does not by default. The body is read with the artifact library's value-constraint reader and stored as the library renders it, once the validator accepts it.",
+        "description" : "Create a 0.0.1 draft at an unused matching ID without If-Match, or replace a stored draft. The body may be JSON or YAML, selected by the Content-Type header. A YAML body must be the full or minimal form. The replacement is conditional, so the current ETag must be supplied in If-Match. The body restates the stored version, status and predecessor links unchanged, since a replacement changes no lifecycle. A published revision can not be replaced. The write is refused with 403 unless the deployment enables definition writes, which it does not by default. The body is read with the artifact library's value-constraint reader and stored as the library renders it, once the validator accepts it.",
         "operationId" : "updateValueConstraint",
         "parameters" : [ {
-          "description" : "Strong ETag returned by the corresponding GET. `*` accepts whichever revision currently exists and therefore deliberately gives up lost-update protection. Weak, stale, and malformed validators fail with 412.",
+          "description" : "Required when the identifier already exists and the PUT replaces it; omit it when creating an artifact with a new client-supplied identifier. Supplying it for an absent artifact fails with 412 rather than creating one.",
           "in" : "header",
           "name" : "If-Match",
-          "required" : true,
           "schema" : {
             "type" : "string"
           }
@@ -4775,6 +4754,35 @@
               }
             }
           },
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                }
+              },
+              "application/x-yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                }
+              },
+              "application/yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                }
+              }
+            },
+            "description" : "Created initial draft",
+            "headers" : {
+              "ETag" : {
+                "description" : "Strong validator for the returned representation and its stored revision. A representation suffix such as \"7-yaml\" identifies different bytes of the same stored revision and is a valid write precondition.",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
           "400" : {
             "content" : {
               "application/json" : {
@@ -4833,7 +4841,7 @@
                 }
               }
             },
-            "description" : "Forbidden"
+            "description" : "Forbidden or definition writes disabled"
           },
           "404" : {
             "content" : {
@@ -4854,26 +4862,6 @@
               }
             },
             "description" : "No value constraint has this identifier"
-          },
-          "405" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/CedarError"
-                }
-              },
-              "application/x-yaml" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/CedarError"
-                }
-              },
-              "application/yaml" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/CedarError"
-                }
-              }
-            },
-            "description" : "Definition writes are disabled in this deployment"
           },
           "412" : {
             "content" : {
@@ -4960,7 +4948,7 @@
           "api_key" : [ ],
           "artifact_service" : [ ]
         } ],
-        "summary" : "Replace a value constraint draft",
+        "summary" : "Create or replace a value constraint draft",
         "tags" : [ "Value constraints" ]
       }
     }
@@ -4983,6 +4971,10 @@
             "format" : "int64"
           },
           "template" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "valueConstraint" : {
             "type" : "integer",
             "format" : "int64"
           }

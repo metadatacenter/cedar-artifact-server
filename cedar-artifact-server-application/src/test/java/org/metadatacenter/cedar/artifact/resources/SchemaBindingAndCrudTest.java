@@ -192,7 +192,7 @@ class SchemaBindingAndCrudTest {
 
   private static void authorizeBindingResolution(TestCrudResource resource) {
     MultivaluedMap<String, String> params = new MultivaluedHashMap<>();
-    params.putSingle("resolveBindings", "true");
+    params.putSingle("resolve_bindings", "true");
     resource.uriInfo(defaultUriInfo(params));
     HttpServletRequest req = mock(HttpServletRequest.class);
     when(req.getAttribute(UserRateLimits.VERIFIED_INTERNAL_SERVICE)).thenReturn(Boolean.TRUE);
@@ -229,6 +229,21 @@ class SchemaBindingAndCrudTest {
 
   private static JsonNode errorEntity(Response response) {
     return JsonMapper.MAPPER.valueToTree(response.getEntity());
+  }
+
+  @Test
+  void staleAndConflictingInternalFlagsAreNotOrdinaryWrites() throws Exception {
+    for (String legacy : List.of("resolveBindings", "valueConstraintTransition")) {
+      var resource = new TestCrudResource(configWithBindingWrites(true), CedarResourceType.TEMPLATE, false);
+      var query = new MultivaluedHashMap<String, String>();
+      query.putSingle(legacy, "true");
+      query.putSingle("resolve_bindings", "true");
+      resource.uriInfo(defaultUriInfo(query));
+      var result = resource.storeArtifactInDatabase(templateWithField(TEMPLATE_ID, "title", boundField(FIELD_ID, VC_ID, VC_VERSION, 2)),
+          resource.provenance(), CedarErrorKey.TEMPLATE_NOT_CREATED);
+      assertEquals(400, result.getStatus());
+      assertEquals("unexpectedTransition", errorEntity(result).path("errorReasonKey").asText());
+    }
   }
 
   @Test
@@ -279,7 +294,7 @@ class SchemaBindingAndCrudTest {
 
     Response createResp = resource.storeArtifactInDatabase(bound, pi, CedarErrorKey.TEMPLATE_NOT_CREATED);
     assertEquals(403, createResp.getStatus());
-    assertEquals("bindingWritesDisabled", errorEntity(createResp).path("parameters").path("reason").asText());
+    assertEquals("bindingWritesDisabled", errorEntity(createResp).path("errorReasonKey").asText());
     assertFalse(wrote.get());
 
     ObjectNode unbound = new JsonArtifactRenderer().renderTemplateSchemaArtifact(
@@ -289,7 +304,7 @@ class SchemaBindingAndCrudTest {
         resource.requestContext, CedarErrorKey.TEMPLATE_NOT_CREATED, CedarErrorKey.TEMPLATE_NOT_UPDATED,
         false, bound, 1L, false);
     assertEquals(403, detachResp.getStatus());
-    assertEquals("bindingWritesDisabled", errorEntity(detachResp).path("parameters").path("reason").asText());
+    assertEquals("bindingWritesDisabled", errorEntity(detachResp).path("errorReasonKey").asText());
     assertFalse(wrote.get());
   }
 
@@ -314,7 +329,7 @@ class SchemaBindingAndCrudTest {
     Response refused = resource.updateOrCreateArtifactInDatabase(TEMPLATE_ID, mutated, pi, resource.requestContext,
         CedarErrorKey.TEMPLATE_NOT_CREATED, CedarErrorKey.TEMPLATE_NOT_UPDATED, false, prior, 2L, false);
     assertEquals(400, refused.getStatus());
-    assertEquals("bindingSnapshotMismatch", errorEntity(refused).path("parameters").path("reason").asText());
+    assertEquals("bindingSnapshotMismatch", errorEntity(refused).path("errorReasonKey").asText());
     assertFalse(updated.get());
   }
 
@@ -331,7 +346,7 @@ class SchemaBindingAndCrudTest {
     Response resp1 = r1.storeArtifactInDatabase(bound.deepCopy(),
         r1.provenance(), CedarErrorKey.TEMPLATE_NOT_CREATED);
     assertEquals(403, resp1.getStatus());
-    assertEquals("bindingVerificationUnavailable", errorEntity(resp1).path("parameters").path("reason").asText());
+    assertEquals("bindingVerificationUnavailable", errorEntity(resp1).path("errorReasonKey").asText());
 
     // 2. request == null
     TestCrudResource r2 = new TestCrudResource(configWithBindingWrites(true), CedarResourceType.TEMPLATE, false);
@@ -340,35 +355,35 @@ class SchemaBindingAndCrudTest {
     Response resp2 = r2.storeArtifactInDatabase(bound.deepCopy(),
         r2.provenance(), CedarErrorKey.TEMPLATE_NOT_CREATED);
     assertEquals(403, resp2.getStatus());
-    assertEquals("bindingVerificationUnavailable", errorEntity(resp2).path("parameters").path("reason").asText());
+    assertEquals("bindingVerificationUnavailable", errorEntity(resp2).path("errorReasonKey").asText());
 
     // 3. internal service attribute absent
     TestCrudResource r3 = new TestCrudResource(configWithBindingWrites(true), CedarResourceType.TEMPLATE, false);
     r3.setBindingSources(sources);
     MultivaluedMap<String, String> resolveParams = new MultivaluedHashMap<>();
-    resolveParams.putSingle("resolveBindings", "true");
+    resolveParams.putSingle("resolve_bindings", "true");
     r3.uriInfo(defaultUriInfo(resolveParams));
     Response resp3 = r3.storeArtifactInDatabase(bound.deepCopy(),
         r3.provenance(), CedarErrorKey.TEMPLATE_NOT_CREATED);
     assertEquals(403, resp3.getStatus());
-    assertEquals("bindingVerificationUnavailable", errorEntity(resp3).path("parameters").path("reason").asText());
+    assertEquals("bindingVerificationUnavailable", errorEntity(resp3).path("errorReasonKey").asText());
 
-    // 4. internal service verified but resolveBindings query param not "true"
+    // 4. internal service verified but resolve_bindings query param not "true"
     TestCrudResource r4 = new TestCrudResource(configWithBindingWrites(true), CedarResourceType.TEMPLATE, false);
     r4.setBindingSources(sources);
     r4.verifyService();
     Response resp4 = r4.storeArtifactInDatabase(bound.deepCopy(),
         r4.provenance(), CedarErrorKey.TEMPLATE_NOT_CREATED);
     assertEquals(403, resp4.getStatus());
-    assertEquals("bindingVerificationUnavailable", errorEntity(resp4).path("parameters").path("reason").asText());
+    assertEquals("bindingVerificationUnavailable", errorEntity(resp4).path("errorReasonKey").asText());
 
-    // 5. internal service + resolveBindings=true, but bindingSources not configured
+    // 5. internal service + resolve_bindings=true, but bindingSources not configured
     TestCrudResource r5 = new TestCrudResource(configWithBindingWrites(true), CedarResourceType.TEMPLATE, false);
     authorizeBindingResolution(r5);
     Response resp5 = r5.storeArtifactInDatabase(bound.deepCopy(),
         r5.provenance(), CedarErrorKey.TEMPLATE_NOT_CREATED);
     assertEquals(403, resp5.getStatus());
-    assertEquals("bindingVerificationUnavailable", errorEntity(resp5).path("parameters").path("reason").asText());
+    assertEquals("bindingVerificationUnavailable", errorEntity(resp5).path("errorReasonKey").asText());
   }
 
   @Test
@@ -421,7 +436,7 @@ class SchemaBindingAndCrudTest {
 
     Response unavailable = resource.storeArtifactInDatabase(missingSourceTemplate, pi, CedarErrorKey.TEMPLATE_NOT_CREATED);
     assertEquals(400, unavailable.getStatus());
-    assertEquals("bindingSourceUnavailable", errorEntity(unavailable).path("parameters").path("reason").asText());
+    assertEquals("bindingSourceUnavailable", errorEntity(unavailable).path("errorReasonKey").asText());
     assertEquals("/properties/a~1b~0c/items/_valueConstraintRef",
         errorEntity(unavailable).path("parameters").path("path").asText());
 
@@ -431,7 +446,7 @@ class SchemaBindingAndCrudTest {
     ObjectNode mismatched = templateWithField(TEMPLATE_ID, "title", boundField(FIELD_ID, VC_ID, VC_VERSION, 99));
     Response mismatchResp = resource.storeArtifactInDatabase(mismatched, pi, CedarErrorKey.TEMPLATE_NOT_CREATED);
     assertEquals(400, mismatchResp.getStatus());
-    assertEquals("bindingSnapshotMismatch", errorEntity(mismatchResp).path("parameters").path("reason").asText());
+    assertEquals("bindingSnapshotMismatch", errorEntity(mismatchResp).path("errorReasonKey").asText());
   }
 
   @Test
@@ -458,7 +473,7 @@ class SchemaBindingAndCrudTest {
     cursor.putObject("_valueConstraintRef").put("id", VC_ID).put("version", VC_VERSION);
     Response tooDeep = resource.storeArtifactInDatabase(root, pi, CedarErrorKey.TEMPLATE_NOT_CREATED);
     assertEquals(400, tooDeep.getStatus());
-    assertEquals("bindingDepthExceeded", errorEntity(tooDeep).path("parameters").path("reason").asText());
+    assertEquals("bindingDepthExceeded", errorEntity(tooDeep).path("errorReasonKey").asText());
 
     // > 256 distinct value-constraint revisions
     ObjectNode manyDeps = new JsonArtifactRenderer().renderTemplateSchemaArtifact(
@@ -471,7 +486,7 @@ class SchemaBindingAndCrudTest {
     }
     Response tooMany = resource.storeArtifactInDatabase(manyDeps, pi, CedarErrorKey.TEMPLATE_NOT_CREATED);
     assertEquals(400, tooMany.getStatus());
-    assertEquals("bindingDependencyLimit", errorEntity(tooMany).path("parameters").path("reason").asText());
+    assertEquals("bindingDependencyLimit", errorEntity(tooMany).path("errorReasonKey").asText());
   }
 
   @Test

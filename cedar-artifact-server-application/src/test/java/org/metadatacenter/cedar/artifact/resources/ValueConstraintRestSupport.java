@@ -40,7 +40,7 @@ abstract class ValueConstraintRestSupport extends AbstractRestTest {
 
   private boolean previousWrites;
   private static final String FIXTURES = "value-constraints/definitions/";
-  static final String TRANSITION = "valueConstraintTransition";
+  static final String TRANSITION = "value_constraint_transition";
 
   MongoCollection<Document> collection;
   ValueConstraintService<String, JsonNode> service;

@@ -3087,7 +3087,7 @@ paths:
         \ must be the full or minimal form. The server mints the identifier, so a\
         \ JSON body states \"@id\": null and a YAML body states no id. A body stating\
         \ another version, the published status or a predecessor is refused. The write\
-        \ is refused with 405 unless the deployment enables definition writes, which\
+        \ is refused with 403 unless the deployment enables definition writes, which\
         \ it does not by default. The body is read with the artifact library's value-constraint\
         \ reader and stored as the library renders it, once the validator accepts\
         \ it."
@@ -3181,19 +3181,7 @@ paths:
             application/yaml:
               schema:
                 $ref: "#/components/schemas/CedarError"
-          description: Forbidden
-        "405":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CedarError"
-            application/x-yaml:
-              schema:
-                $ref: "#/components/schemas/CedarError"
-            application/yaml:
-              schema:
-                $ref: "#/components/schemas/CedarError"
-          description: Definition writes are disabled in this deployment
+          description: Forbidden or definition writes disabled
         "415":
           content:
             application/json:
@@ -3227,9 +3215,9 @@ paths:
   /value-constraints/{id}:
     get:
       description: "Get a value constraint revision by identifier. Served as JSON\
-        \ or YAML, selected by the Accept header. With version, answer only the published\
-        \ revision with exactly that identifier and version, as JSON. A draft, another\
-        \ version and an unknown identifier all answer 404."
+        \ or YAML, selected by the Accept header. With exact_version, answer only\
+        \ the published revision with exactly that identifier and version, as JSON.\
+        \ A draft, another version and an unknown identifier all answer 404."
       operationId: findValueConstraint
       parameters:
       - description: "Output representation; overrides Accept. Unknown or repeated\
@@ -3260,7 +3248,7 @@ paths:
             [\\]@!$&'()*+,;=%-]+)$"
       - description: "The exact published version to read, such as 1.2.2."
         in: query
-        name: version
+        name: exact_version
         schema:
           type: string
       - description: "Return the compact YAML form. It is a lossy read-time convenience,\
@@ -3386,24 +3374,24 @@ paths:
       tags:
       - Value constraints
     put:
-      description: "Replace a stored value constraint draft. The body may be JSON\
-        \ or YAML, selected by the Content-Type header. A YAML body must be the full\
-        \ or minimal form. The replacement is conditional, so the current ETag must\
-        \ be supplied in If-Match. The body restates the stored version, status and\
-        \ predecessor links unchanged, since a replacement changes no lifecycle. A\
-        \ published revision can not be replaced. A value constraint is created with\
-        \ POST, not at a supplied identifier. The write is refused with 405 unless\
-        \ the deployment enables definition writes, which it does not by default.\
-        \ The body is read with the artifact library's value-constraint reader and\
-        \ stored as the library renders it, once the validator accepts it."
+      description: "Create a 0.0.1 draft at an unused matching ID without If-Match,\
+        \ or replace a stored draft. The body may be JSON or YAML, selected by the\
+        \ Content-Type header. A YAML body must be the full or minimal form. The replacement\
+        \ is conditional, so the current ETag must be supplied in If-Match. The body\
+        \ restates the stored version, status and predecessor links unchanged, since\
+        \ a replacement changes no lifecycle. A published revision can not be replaced.\
+        \ The write is refused with 403 unless the deployment enables definition writes,\
+        \ which it does not by default. The body is read with the artifact library's\
+        \ value-constraint reader and stored as the library renders it, once the validator\
+        \ accepts it."
       operationId: updateValueConstraint
       parameters:
-      - description: "Strong ETag returned by the corresponding GET. `*` accepts whichever\
-          \ revision currently exists and therefore deliberately gives up lost-update\
-          \ protection. Weak, stale, and malformed validators fail with 412."
+      - description: Required when the identifier already exists and the PUT replaces
+          it; omit it when creating an artifact with a new client-supplied identifier.
+          Supplying it for an absent artifact fails with 412 rather than creating
+          one.
         in: header
         name: If-Match
-        required: true
         schema:
           type: string
       - description: "Artifact UUID on this typed route, or a percent-encoded full\
@@ -3467,6 +3455,26 @@ paths:
               schema:
                 type: string
               style: simple
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchemaArtifactDocument"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/SchemaArtifactDocument"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/SchemaArtifactDocument"
+          description: Created initial draft
+          headers:
+            ETag:
+              description: Strong validator for the returned representation and its
+                stored revision. A representation suffix such as "7-yaml" identifies
+                different bytes of the same stored revision and is a valid write precondition.
+              schema:
+                type: string
+              style: simple
         "400":
           content:
             application/json:
@@ -3504,7 +3512,7 @@ paths:
             application/yaml:
               schema:
                 $ref: "#/components/schemas/CedarError"
-          description: Forbidden
+          description: Forbidden or definition writes disabled
         "404":
           content:
             application/json:
@@ -3517,18 +3525,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/CedarError"
           description: No value constraint has this identifier
-        "405":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CedarError"
-            application/x-yaml:
-              schema:
-                $ref: "#/components/schemas/CedarError"
-            application/yaml:
-              schema:
-                $ref: "#/components/schemas/CedarError"
-          description: Definition writes are disabled in this deployment
         "412":
           content:
             application/json:
@@ -3587,7 +3583,7 @@ paths:
       security:
       - api_key: []
         artifact_service: []
-      summary: Replace a value constraint draft
+      summary: Create or replace a value constraint draft
       tags:
       - Value constraints
 components:
@@ -3605,6 +3601,9 @@ components:
           type: integer
           format: int64
         template:
+          type: integer
+          format: int64
+        valueConstraint:
           type: integer
           format: int64
     ArtifactDocument:

@@ -53,8 +53,9 @@ public class ValueConstraintCopyTest extends ValueConstraintRestSupport {
   private void assertRefused(Response response, int status, String reason, String path, long countBefore,
                              JsonNode sourceBefore) throws IOException {
     assertStatus(status, response);
-    JsonNode parameters = json(response).path("parameters");
-    Assertions.assertEquals(reason, parameters.path("reason").asText(), parameters.toString());
+    JsonNode error = json(response);
+    JsonNode parameters = error.path("parameters");
+    Assertions.assertEquals(reason, error.path("errorReasonKey").asText(), parameters.toString());
     if (path != null) {
       Assertions.assertEquals(path, parameters.path("path").asText(), parameters.toString());
     }
@@ -209,7 +210,7 @@ public class ValueConstraintCopyTest extends ValueConstraintRestSupport {
       assertStatus(405, response);
       Assertions.assertEquals("GET, HEAD", response.getHeaderString(HttpHeaders.ALLOW),
           "a closed transition allows only the reads, even in a writable deployment");
-      Assertions.assertEquals("lifecycleUnavailable", json(response).path("parameters").path("reason").asText());
+      Assertions.assertEquals("lifecycleUnavailable", json(response).path("errorReasonKey").asText());
     }
     Assertions.assertEquals(source, stored(SOURCE_ID));
   }

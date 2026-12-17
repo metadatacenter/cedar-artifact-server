@@ -1,5 +1,6 @@
 package org.metadatacenter.cedar.artifact.resources;
 
+import org.metadatacenter.error.CedarErrorReasonKey;
 import com.codahale.metrics.annotation.Timed;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -134,7 +135,7 @@ public class CommandResource extends AbstractArtifactServerResource {
     if (requestBody == null || requestBody.isBlank()) {
       throw new CedarBadRequestException(new CedarErrorPack()
           .errorKey(CedarErrorKey.INVALID_INPUT)
-          .parameter("reason", "emptyBody")
+          .errorReasonKey(CedarErrorReasonKey.EMPTY_BODY)
           .message("The request body is empty"));
     }
     try {
@@ -142,7 +143,7 @@ public class CommandResource extends AbstractArtifactServerResource {
     } catch (IOException e) {
       throw new CedarBadRequestException(new CedarErrorPack()
           .errorKey(CedarErrorKey.MALFORMED_JSON_REQUEST_BODY)
-          .parameter("reason", "malformedJson")
+          .errorReasonKey(CedarErrorReasonKey.MALFORMED_JSON)
           .message("The request body is not a single JSON object"));
     }
   }

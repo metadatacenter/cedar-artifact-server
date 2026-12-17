@@ -34,7 +34,7 @@ public class CommandResourceValueConstraintUnitTest {
       CedarBadRequestException ex = Assertions.assertThrows(CedarBadRequestException.class,
           () -> CommandResource.parseValueConstraintBody(body));
       Assertions.assertEquals(CedarErrorKey.INVALID_INPUT, ex.getErrorPack().getErrorKey());
-      Assertions.assertEquals("emptyBody", ex.getErrorPack().getParameters().get("reason"));
+      Assertions.assertEquals("emptyBody", ex.getErrorPack().getErrorReasonKey().getValue());
     }
   }
 
@@ -52,7 +52,7 @@ public class CommandResourceValueConstraintUnitTest {
     CedarBadRequestException ex = Assertions.assertThrows(CedarBadRequestException.class,
         () -> CommandResource.parseValueConstraintBody(body));
     Assertions.assertEquals(CedarErrorKey.MALFORMED_JSON_REQUEST_BODY, ex.getErrorPack().getErrorKey());
-    Assertions.assertEquals("malformedJson", ex.getErrorPack().getParameters().get("reason"));
+    Assertions.assertEquals("malformedJson", ex.getErrorPack().getErrorReasonKey().getValue());
     Assertions.assertEquals("The request body is not a single JSON object", ex.getErrorPack().getMessage());
   }
 

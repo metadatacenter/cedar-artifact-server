@@ -62,7 +62,7 @@ public class ValueConstraintTransitionGateTest {
 
   @Test
   public void transitionCodesAreStable() {
-    Assertions.assertEquals("valueConstraintTransition", ValueConstraintWriteGate.TRANSITION_PARAMETER);
+    Assertions.assertEquals("value_constraint_transition", ValueConstraintWriteGate.TRANSITION_PARAMETER);
     Assertions.assertEquals("unexpectedTransition", Refusal.UNEXPECTED_TRANSITION.code());
     Assertions.assertEquals("trustedServiceRequired", Refusal.TRUSTED_SERVICE_REQUIRED.code());
     Assertions.assertEquals("lifecycleUnavailable", Refusal.LIFECYCLE_UNAVAILABLE.code());

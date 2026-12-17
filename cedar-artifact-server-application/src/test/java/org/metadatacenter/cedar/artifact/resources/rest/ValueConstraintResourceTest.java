@@ -214,7 +214,7 @@ public class ValueConstraintResourceTest extends AbstractRestTest {
   @Test
   public void aReadNeedsTheValueConstraintReadPermission() {
     withoutValueConstraintPermissions(() -> {
-      for (String url : List.of(route(TEXT_ID), route(TEXT_ID) + "?version=1.2.2", route())) {
+      for (String url : List.of(route(TEXT_ID), route(TEXT_ID) + "?exact_version=1.2.2", route())) {
         Response response = asUser2(url).accept(MediaType.APPLICATION_JSON).get();
         Assertions.assertEquals(403, response.getStatus(), url);
         response.close();
@@ -224,7 +224,7 @@ public class ValueConstraintResourceTest extends AbstractRestTest {
 
   @Test
   public void aReadWithoutAUserIsUnauthorized() {
-    for (String url : List.of(route(TEXT_ID), route(TEXT_ID) + "?version=1.2.2", route())) {
+    for (String url : List.of(route(TEXT_ID), route(TEXT_ID) + "?exact_version=1.2.2", route())) {
       Response response = testClient.target(url).request().accept(MediaType.APPLICATION_JSON).get();
       Assertions.assertEquals(401, response.getStatus(), url);
       response.close();
@@ -295,7 +295,7 @@ public class ValueConstraintResourceTest extends AbstractRestTest {
       Assertions.assertEquals(200, stale.getStatus(), accept);
       stale.close();
     }
-    Response exact = asUser2(route(TEXT_ID) + "?version=1.2.2").accept(MediaType.APPLICATION_JSON)
+    Response exact = asUser2(route(TEXT_ID) + "?exact_version=1.2.2").accept(MediaType.APPLICATION_JSON)
         .header(HttpHeaders.IF_NONE_MATCH, "*").get();
     Assertions.assertEquals(304, exact.getStatus());
     exact.close();
@@ -303,7 +303,7 @@ public class ValueConstraintResourceTest extends AbstractRestTest {
 
   @Test
   public void theExactPublishedVersionResolves() throws Exception {
-    Response response = asUser2(route(TEXT_ID) + "?version=1.2.2").accept(MediaType.APPLICATION_JSON).get();
+    Response response = asUser2(route(TEXT_ID) + "?exact_version=1.2.2").accept(MediaType.APPLICATION_JSON).get();
     Assertions.assertEquals(200, response.getStatus());
     Assertions.assertNotNull(response.getHeaderString(HttpHeaders.ETAG));
     Assertions.assertEquals(fixtures.get(TEXT_ID), body(response));
@@ -312,10 +312,20 @@ public class ValueConstraintResourceTest extends AbstractRestTest {
   @ParameterizedTest
   @ValueSource(strings = {"1.2.3", "1.2", "latest", "draft", "01.2.2", "1.2.2-rc1", ""})
   public void anyOtherVersionIsNotFound(String version) throws Exception {
-    Response response = asUser2(route(TEXT_ID) + "?version=" + URLEncoder.encode(version, StandardCharsets.UTF_8))
+    Response response = asUser2(route(TEXT_ID) + "?exact_version=" + URLEncoder.encode(version, StandardCharsets.UTF_8))
         .accept(MediaType.APPLICATION_JSON).get();
     Assertions.assertEquals(404, response.getStatus(), version);
     Assertions.assertEquals(CedarErrorKey.VALUE_CONSTRAINT_NOT_FOUND.getValue(), body(response).path("errorKey").asText());
+  }
+
+  @Test
+  public void staleAndConflictingSelectorsNeverReturnAnOrdinaryRead() {
+    for (String query : List.of("version=1.2.2", "version=", "version=latest&exact_version=1.2.2",
+        "exact_version=1.2.2&exact_version=1.2.2", "exact_version=1.2.2&exact_version=")) {
+      try (Response result = asUser2(route(TEXT_ID) + "?" + query).accept(MediaType.APPLICATION_JSON).get()) {
+        Assertions.assertEquals(404, result.getStatus(), query);
+      }
+    }
   }
 
   @Test
@@ -324,7 +334,7 @@ public class ValueConstraintResourceTest extends AbstractRestTest {
     Assertions.assertEquals(200, byId.getStatus(), "the draft is readable by identifier");
     byId.close();
 
-    Response exact = asUser2(route(DRAFT_ID) + "?version=1.3.0").accept(MediaType.APPLICATION_JSON).get();
+    Response exact = asUser2(route(DRAFT_ID) + "?exact_version=1.3.0").accept(MediaType.APPLICATION_JSON).get();
     Assertions.assertEquals(404, exact.getStatus(), "a draft must never answer an exact-version read");
     exact.close();
   }
@@ -332,9 +342,9 @@ public class ValueConstraintResourceTest extends AbstractRestTest {
   @Test
   public void unknownAndCrossTypedExactReadsAnswerTheSameNotFound() throws Exception {
     Response unknown = asUser2(route("https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000099")
-        + "?version=1.2.2").accept(MediaType.APPLICATION_JSON).get();
-    Response wrongKind = asUser2(route(FIELD_IRI) + "?version=1.2.2").accept(MediaType.APPLICATION_JSON).get();
-    Response draft = asUser2(route(DRAFT_ID) + "?version=1.3.0").accept(MediaType.APPLICATION_JSON).get();
+        + "?exact_version=1.2.2").accept(MediaType.APPLICATION_JSON).get();
+    Response wrongKind = asUser2(route(FIELD_IRI) + "?exact_version=1.2.2").accept(MediaType.APPLICATION_JSON).get();
+    Response draft = asUser2(route(DRAFT_ID) + "?exact_version=1.3.0").accept(MediaType.APPLICATION_JSON).get();
     for (Response response : List.of(unknown, wrongKind, draft)) {
       Assertions.assertEquals(404, response.getStatus());
       JsonNode error = body(response);
@@ -346,7 +356,7 @@ public class ValueConstraintResourceTest extends AbstractRestTest {
 
   @Test
   public void anExactReadIsServedAsJsonOnly() {
-    Response response = asUser2(route(TEXT_ID) + "?version=1.2.2").accept("application/yaml").get();
+    Response response = asUser2(route(TEXT_ID) + "?exact_version=1.2.2").accept("application/yaml").get();
     Assertions.assertEquals(406, response.getStatus());
     response.close();
   }
@@ -398,11 +408,10 @@ public class ValueConstraintResourceTest extends AbstractRestTest {
 
     for (Map.Entry<String, Response> refusal : refusals.entrySet()) {
       Response response = refusal.getValue();
-      Assertions.assertEquals(405, response.getStatus(), refusal.getKey());
-      Assertions.assertEquals("GET, HEAD", response.getHeaderString(HttpHeaders.ALLOW), refusal.getKey());
+      Assertions.assertEquals("version predecessor".equals(refusal.getKey()) ? 405 : 403, response.getStatus(), refusal.getKey());
       JsonNode error = body(response);
       Assertions.assertEquals(keys.get(refusal.getKey()).getValue(), error.path("errorKey").asText(), refusal.getKey());
-      Assertions.assertEquals(reasons.get(refusal.getKey()), error.path("parameters").path("reason").asText(),
+      Assertions.assertEquals(reasons.get(refusal.getKey()), error.path("errorReasonKey").asText(),
           refusal.getKey());
     }
 
