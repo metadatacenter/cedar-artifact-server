@@ -16,12 +16,15 @@ import org.metadatacenter.config.environment.CedarEnvironmentVariableProvider;
 import org.metadatacenter.error.CedarErrorKey;
 import org.metadatacenter.model.SystemComponent;
 import org.metadatacenter.model.trimmer.JsonLdDocument;
+import org.metadatacenter.cedar.util.dw.ratelimit.UserRateLimits;
+import org.metadatacenter.exception.ArtifactServerResourceNotFoundException;
 import org.metadatacenter.rest.context.CedarRequestContext;
 import org.metadatacenter.server.dao.ArtifactWithRevision;
 import org.metadatacenter.server.dao.mongodb.ValueConstraintReferenceGuard;
 import org.metadatacenter.server.service.ValueConstraintService;
 import org.metadatacenter.util.http.RevisionPreconditionParser;
 import org.metadatacenter.util.json.JsonMapper;
+import jakarta.servlet.http.HttpServletRequest;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -69,6 +72,12 @@ class ValueConstraintReadTest {
       when(mockUriInfo.getQueryParameters()).thenReturn(queryParams);
       this.uriInfo = mockUriInfo;
       this.httpHeaders = headers;
+    }
+
+    void configureInternalService(boolean verified) {
+      HttpServletRequest req = mock(HttpServletRequest.class);
+      when(req.getAttribute(UserRateLimits.VERIFIED_INTERNAL_SERVICE)).thenReturn(verified);
+      this.request = req;
     }
 
     @Override
@@ -321,5 +330,33 @@ class ValueConstraintReadTest {
     assertEquals(200, weakMissResponse.getStatus());
     assertEquals(strongEtag, weakMissResponse.getHeaderString(HttpHeaders.ETAG));
     assertEquals(clean, weakMissResponse.getEntity());
+  }
+
+  @Test
+  void referencesRequiresInternalServiceAndMapsGuardOutcomes() throws Exception {
+    ValueConstraintService<String, JsonNode> service = mockService();
+    ValueConstraintReferenceGuard guard = mock(ValueConstraintReferenceGuard.class);
+    TestableValueConstraintsResource resource = new TestableValueConstraintsResource(BASE_CONFIG, service, guard);
+
+    resource.configureInternalService(false);
+    Response unverified = resource.findValueConstraintReferences(PUBLISHED_ID);
+    assertEquals(403, unverified.getStatus());
+
+    resource.configureInternalService(true);
+    String refField = "https://repo.metadatacenter.org/template-fields/20000000-0000-4000-8000-000000000002";
+    when(guard.findReferrers(PUBLISHED_ID)).thenReturn(List.of(refField));
+    Response ok = resource.findValueConstraintReferences(PUBLISHED_ID);
+    assertEquals(200, ok.getStatus());
+    assertEquals("no-store", ok.getHeaderString("Cache-Control"));
+    assertEquals(java.util.Map.of("references", List.of(refField)), ok.getEntity());
+
+    org.mockito.Mockito.doThrow(new ArtifactServerResourceNotFoundException()).when(guard).findReferrers(PUBLISHED_ID);
+    assertEquals(404, resource.findValueConstraintReferences(PUBLISHED_ID).getStatus());
+
+    org.mockito.Mockito.doThrow(new IllegalArgumentException("bad id")).when(guard).findReferrers(PUBLISHED_ID);
+    assertEquals(400, resource.findValueConstraintReferences(PUBLISHED_ID).getStatus());
+
+    org.mockito.Mockito.doThrow(new IOException("mongo unavailable")).when(guard).findReferrers(PUBLISHED_ID);
+    assertEquals(503, resource.findValueConstraintReferences(PUBLISHED_ID).getStatus());
   }
 }

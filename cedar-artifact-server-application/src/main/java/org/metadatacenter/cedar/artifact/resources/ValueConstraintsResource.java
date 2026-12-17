@@ -733,6 +733,39 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
   }
 
   /**
+   * Internal read-only usage inventory returning stored referrer {@code @id}s for one value constraint.
+   * The resource server filters these by the caller's read permissions and counts restricted dependents.
+   */
+  @GET
+  @Timed
+  @Path("/{id}/references")
+  @Operation(hidden = true)
+  public Response findValueConstraintReferences(@PathParam(PP_ID) String id) throws CedarException {
+    CedarRequestContext c = buildRequestContext();
+    c.must(c.user()).be(LoggedIn);
+    c.must(c.user()).have(CedarPermission.VALUE_CONSTRAINT_READ);
+    CedarErrorKey error = CedarErrorKey.VALUE_CONSTRAINT_NOT_FOUND;
+    if (!verifiedInternalService()) {
+      return transitionRefusal(ValueConstraintWriteGate.Refusal.TRUSTED_SERVICE_REQUIRED, error, id);
+    }
+    String resolved = linkedDataUtil.resolveResourceId(CedarResourceType.VALUE_CONSTRAINT, id);
+    try {
+      List<String> references = referenceGuard.findReferrers(resolved);
+      return Response.ok(Map.of("references", references)).header("Cache-Control", "no-store").build();
+    } catch (IllegalArgumentException e) {
+      return CedarResponse.badRequest().errorKey(error).message("Invalid value constraint identifier").build();
+    } catch (ArtifactServerResourceNotFoundException e) {
+      return notFound(id);
+    } catch (IOException e) {
+      logger.warn("Unable to complete value constraint reference lookup for {}", resolved, e);
+      return CedarResponse.status(CedarResponseStatus.SERVICE_UNAVAILABLE)
+          .errorKey(error)
+          .message("Unable to verify value constraint references")
+          .build();
+    }
+  }
+
+  /**
    * Internal only. The folder service needs all actual referrers, including ones the caller cannot read.
    * This is an optimistic inventory. Each final DELETE must still fence and recheck the target.
    */

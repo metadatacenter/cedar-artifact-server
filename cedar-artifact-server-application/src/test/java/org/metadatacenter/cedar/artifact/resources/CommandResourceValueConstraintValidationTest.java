@@ -45,7 +45,7 @@ import static jakarta.ws.rs.core.HttpHeaders.AUTHORIZATION;
  * internal {@code POST /artifact-validations/value-constraint} (canonical JSON only) and compatibility
  * with {@code /artifact-validations/{field,element,template}} for both 1.6.0 and bound 1.7.0 schemas.
  *
- * <p>Runs with the default deployment flags ({@code definitionWrites=false}, {@code bindingWrites=false},
+ * <p>Runs with the default deployment flags ({@code definitionWrites=true}, {@code bindingWrites=true},
  * {@code composition=false}) and verifies that no validation call persists, modifies or leaks store state.
  */
 public class CommandResourceValueConstraintValidationTest extends AbstractRestTest {
@@ -65,8 +65,8 @@ public class CommandResourceValueConstraintValidationTest extends AbstractRestTe
   public void setUpStore() throws Exception {
     CedarConfig config = TestUtil.getCedarConfig();
     ValueConstraintFeaturesConfig features = config.getValueConstraintFeatures();
-    Assertions.assertFalse(features.isDefinitionWrites(), "definition writes must stay disabled");
-    Assertions.assertFalse(features.isBindingWrites(), "binding writes must stay disabled");
+    Assertions.assertTrue(features.isDefinitionWrites(), "definition writes are enabled by default");
+    Assertions.assertTrue(features.isBindingWrites(), "binding writes are enabled by default");
     Assertions.assertFalse(features.isComposition(), "composition must stay disabled");
 
     mongoConfig = config.getArtifactServerConfig();

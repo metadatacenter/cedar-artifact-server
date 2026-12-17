@@ -18,11 +18,10 @@ public class ValueConstraintWriteGateTest {
   }
 
   @Test
-  public void anAbsentOrDefaultConfigurationRefusesAsDisabled() {
+  public void anAbsentConfigurationRefusesAndDefaultConfigurationAdmits() {
     Assertions.assertEquals(ValueConstraintWriteGate.Refusal.DEFINITION_WRITES_DISABLED,
         ValueConstraintWriteGate.refusal((ValueConstraintFeaturesConfig) null));
-    Assertions.assertEquals(ValueConstraintWriteGate.Refusal.DEFINITION_WRITES_DISABLED,
-        ValueConstraintWriteGate.refusal(new ValueConstraintFeaturesConfig()));
+    Assertions.assertNull(ValueConstraintWriteGate.refusal(new ValueConstraintFeaturesConfig()));
   }
 
   @Test
@@ -36,7 +35,7 @@ public class ValueConstraintWriteGateTest {
   @Test
   public void otherSwitchesDoNotEnableDefinitionWrites() throws Exception {
     ValueConstraintFeaturesConfig others = JsonMapper.MAPPER.readValue(
-        "{\"bindingWrites\":true,\"composition\":true}", ValueConstraintFeaturesConfig.class);
+        "{\"definitionWrites\":false,\"bindingWrites\":true,\"composition\":true}", ValueConstraintFeaturesConfig.class);
     Assertions.assertEquals(ValueConstraintWriteGate.Refusal.DEFINITION_WRITES_DISABLED,
         ValueConstraintWriteGate.refusal(others));
   }

@@ -70,8 +70,8 @@ public class ValueConstraintLifecycleTest extends AbstractRestTest {
   @BeforeAll
   public void provision() throws Exception {
     CedarConfig config = TestUtil.getCedarConfig();
-    Assertions.assertFalse(config.getValueConstraintFeatures().isDefinitionWrites(),
-        "definition writes must be disabled by default");
+    Assertions.assertTrue(config.getValueConstraintFeatures().isDefinitionWrites(),
+        "definition writes are enabled by default");
     MongoConfig mongoConfig = config.getArtifactServerConfig();
     MongoClient client = CedarDataServices.getInstance().getMongoClientFactoryForDocuments().getClient();
     database = client.getDatabase(mongoConfig.getDatabaseName());
@@ -95,7 +95,7 @@ public class ValueConstraintLifecycleTest extends AbstractRestTest {
 
   @AfterEach
   public void restoreConfiguredFeatures() {
-    definitionWrites(false);
+    definitionWrites(true);
   }
 
   private static void definitionWrites(boolean enabled) {

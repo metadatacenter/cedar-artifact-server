@@ -383,42 +383,49 @@ public class ValueConstraintResourceTest extends AbstractRestTest {
 
   @Test
   public void everyWriteIsRefusedWithoutTouchingTheStore() throws Exception {
-    long count = storedCount();
-    ArtifactWithRevision<JsonNode> before = service.findValueConstraintWithRevision(TEXT_ID);
-    String document = fixtures.get(TEXT_ID).toString();
+    JsonMapper.MAPPER.updateValue(TestUtil.getCedarConfig().getValueConstraintFeatures(),
+        Map.of("definitionWrites", false));
+    try {
+      long count = storedCount();
+      ArtifactWithRevision<JsonNode> before = service.findValueConstraintWithRevision(TEXT_ID);
+      String document = fixtures.get(TEXT_ID).toString();
 
-    Map<String, Response> refusals = new LinkedHashMap<>();
-    refusals.put("create", asUser2(route()).post(Entity.json(document)));
-    refusals.put("create of garbage", asUser2(route()).post(Entity.json("{not json")));
-    refusals.put("replace", asUser2(route(TEXT_ID)).put(Entity.json(document)));
-    refusals.put("delete", asUser2(route(TEXT_ID)).delete());
-    refusals.put("version predecessor", asUser2(route(TEXT_ID) + "/version-predecessor").put(Entity.json("{}")));
-    Map<String, CedarErrorKey> keys = Map.of(
-        "create", CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED,
-        "create of garbage", CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED,
-        "replace", CedarErrorKey.VALUE_CONSTRAINT_NOT_UPDATED,
-        "delete", CedarErrorKey.VALUE_CONSTRAINT_NOT_DELETED,
-        "version predecessor", CedarErrorKey.VALUE_CONSTRAINT_NOT_UPDATED);
-    Map<String, String> reasons = Map.of(
-        "create", "definitionWritesDisabled",
-        "create of garbage", "definitionWritesDisabled",
-        "replace", "definitionWritesDisabled",
-        "delete", "definitionWritesDisabled",
-        "version predecessor", "lifecycleUnavailable");
+      Map<String, Response> refusals = new LinkedHashMap<>();
+      refusals.put("create", asUser2(route()).post(Entity.json(document)));
+      refusals.put("create of garbage", asUser2(route()).post(Entity.json("{not json")));
+      refusals.put("replace", asUser2(route(TEXT_ID)).put(Entity.json(document)));
+      refusals.put("delete", asUser2(route(TEXT_ID)).delete());
+      refusals.put("version predecessor", asUser2(route(TEXT_ID) + "/version-predecessor").put(Entity.json("{}")));
+      Map<String, CedarErrorKey> keys = Map.of(
+          "create", CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED,
+          "create of garbage", CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED,
+          "replace", CedarErrorKey.VALUE_CONSTRAINT_NOT_UPDATED,
+          "delete", CedarErrorKey.VALUE_CONSTRAINT_NOT_DELETED,
+          "version predecessor", CedarErrorKey.VALUE_CONSTRAINT_NOT_UPDATED);
+      Map<String, String> reasons = Map.of(
+          "create", "definitionWritesDisabled",
+          "create of garbage", "definitionWritesDisabled",
+          "replace", "definitionWritesDisabled",
+          "delete", "definitionWritesDisabled",
+          "version predecessor", "lifecycleUnavailable");
 
-    for (Map.Entry<String, Response> refusal : refusals.entrySet()) {
-      Response response = refusal.getValue();
-      Assertions.assertEquals("version predecessor".equals(refusal.getKey()) ? 405 : 403, response.getStatus(), refusal.getKey());
-      JsonNode error = body(response);
-      Assertions.assertEquals(keys.get(refusal.getKey()).getValue(), error.path("errorKey").asText(), refusal.getKey());
-      Assertions.assertEquals(reasons.get(refusal.getKey()), error.path("errorReasonKey").asText(),
-          refusal.getKey());
+      for (Map.Entry<String, Response> refusal : refusals.entrySet()) {
+        Response response = refusal.getValue();
+        Assertions.assertEquals("version predecessor".equals(refusal.getKey()) ? 405 : 403, response.getStatus(), refusal.getKey());
+        JsonNode error = body(response);
+        Assertions.assertEquals(keys.get(refusal.getKey()).getValue(), error.path("errorKey").asText(), refusal.getKey());
+        Assertions.assertEquals(reasons.get(refusal.getKey()), error.path("errorReasonKey").asText(),
+            refusal.getKey());
+      }
+
+      Assertions.assertEquals(count, storedCount(), "a refused write changed the number of stored documents");
+      ArtifactWithRevision<JsonNode> after = service.findValueConstraintWithRevision(TEXT_ID);
+      Assertions.assertEquals(before.revision(), after.revision(), "a refused write moved the revision");
+      Assertions.assertEquals(before.content(), after.content(), "a refused write changed the document");
+    } finally {
+      JsonMapper.MAPPER.updateValue(TestUtil.getCedarConfig().getValueConstraintFeatures(),
+          Map.of("definitionWrites", true));
     }
-
-    Assertions.assertEquals(count, storedCount(), "a refused write changed the number of stored documents");
-    ArtifactWithRevision<JsonNode> after = service.findValueConstraintWithRevision(TEXT_ID);
-    Assertions.assertEquals(before.revision(), after.revision(), "a refused write moved the revision");
-    Assertions.assertEquals(before.content(), after.content(), "a refused write changed the document");
   }
 
   @Test

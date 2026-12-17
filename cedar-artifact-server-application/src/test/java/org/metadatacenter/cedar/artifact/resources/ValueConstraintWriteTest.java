@@ -69,8 +69,8 @@ public class ValueConstraintWriteTest extends AbstractRestTest {
   @BeforeAll
   public void provision() throws Exception {
     CedarConfig config = TestUtil.getCedarConfig();
-    Assertions.assertFalse(config.getValueConstraintFeatures().isDefinitionWrites(),
-        "definition writes must be disabled by default");
+    Assertions.assertTrue(config.getValueConstraintFeatures().isDefinitionWrites(),
+        "definition writes are enabled by default");
     MongoConfig mongoConfig = config.getArtifactServerConfig();
     MongoClient client = CedarDataServices.getInstance().getMongoClientFactoryForDocuments().getClient();
     database = client.getDatabase(mongoConfig.getDatabaseName());
@@ -111,7 +111,7 @@ public class ValueConstraintWriteTest extends AbstractRestTest {
 
   @AfterEach
   public void restoreConfiguredFeatures() {
-    definitionWrites(false);
+    definitionWrites(true);
   }
 
   private void clearTestDocuments() {
@@ -230,53 +230,60 @@ public class ValueConstraintWriteTest extends AbstractRestTest {
 
   @Test
   public void aDraftDefinitionSwitchCannotEnableBindingWrites() throws Exception {
-    ObjectNode field;
-    try (InputStream in = getClass().getResourceAsStream("/value-constraints/bound/text.json")) {
-      Assertions.assertNotNull(in);
-      field = (ObjectNode) JsonMapper.STRICT_MAPPER.readTree(in);
-    }
-    field.putNull(LinkedData.ID);
-    var fields = database.getCollection(TestUtil.getCedarConfig().getArtifactServerConfig()
-        .getMongoCollectionName(CedarResourceType.FIELD));
-    long before = fields.countDocuments();
-    try (Response result = asAuthor(baseTestUrl + "/template-fields").post(Entity.json(field.toString()))) {
-      assertStatus(403, result);
-      Assertions.assertEquals("bindingWritesDisabled", json(result).at("/errorReasonKey").asText());
-    }
-    String id = TestUtil.getCedarConfig().getLinkedDataUtil().buildNewLinkedDataId(CedarResourceType.FIELD);
-    field.put(LinkedData.ID, id);
-    String url = baseTestUrl + "/template-fields/" + URLEncoder.encode(id, StandardCharsets.UTF_8);
-    try (Response result = asAuthor(url).put(Entity.json(field.toString()))) {
-      assertStatus(403, result);
-      Assertions.assertEquals("bindingWritesDisabled", json(result).at("/errorReasonKey").asText());
-    }
-    Assertions.assertEquals(before, fields.countDocuments());
-
-    // Exactly the same field, now inline, remains writable. Binding it later must leave it untouched.
-    ObjectNode inline = field.deepCopy();
-    inline.remove("_valueConstraintRef");
-    inline.put("schema:schemaVersion", "1.6.0");
-    inline.putNull(LinkedData.ID);
-    String tag;
-    try (Response created = asAuthor(baseTestUrl + "/template-fields").post(Entity.json(inline.toString()))) {
-      assertStatus(201, created);
-      tag = created.getHeaderString(HttpHeaders.ETAG);
-      id = json(created).path(LinkedData.ID).asText();
-    }
+    JsonMapper.MAPPER.updateValue(TestUtil.getCedarConfig().getValueConstraintFeatures(),
+        java.util.Map.of("bindingWrites", false));
     try {
-      field.put(LinkedData.ID, id);
-      String existing = baseTestUrl + "/template-fields/" + URLEncoder.encode(id, StandardCharsets.UTF_8);
-      try (Response result = asAuthor(existing).header(HttpHeaders.IF_MATCH, tag).put(Entity.json(field.toString()))) {
-        assertStatus(403, result);
+      ObjectNode field;
+      try (InputStream in = getClass().getResourceAsStream("/value-constraints/bound/text.json")) {
+        Assertions.assertNotNull(in);
+        field = (ObjectNode) JsonMapper.STRICT_MAPPER.readTree(in);
       }
-      try (Response read = asAuthor(existing).get()) {
-        assertStatus(200, read);
-        JsonNode document = json(read);
-        Assertions.assertFalse(document.has("_valueConstraintRef"));
-        Assertions.assertEquals("1.6.0", document.path("schema:schemaVersion").asText());
+      field.putNull(LinkedData.ID);
+      var fields = database.getCollection(TestUtil.getCedarConfig().getArtifactServerConfig()
+          .getMongoCollectionName(CedarResourceType.FIELD));
+      long before = fields.countDocuments();
+      try (Response result = asAuthor(baseTestUrl + "/template-fields").post(Entity.json(field.toString()))) {
+        assertStatus(403, result);
+        Assertions.assertEquals("bindingWritesDisabled", json(result).at("/errorReasonKey").asText());
+      }
+      String id = TestUtil.getCedarConfig().getLinkedDataUtil().buildNewLinkedDataId(CedarResourceType.FIELD);
+      field.put(LinkedData.ID, id);
+      String url = baseTestUrl + "/template-fields/" + URLEncoder.encode(id, StandardCharsets.UTF_8);
+      try (Response result = asAuthor(url).put(Entity.json(field.toString()))) {
+        assertStatus(403, result);
+        Assertions.assertEquals("bindingWritesDisabled", json(result).at("/errorReasonKey").asText());
+      }
+      Assertions.assertEquals(before, fields.countDocuments());
+
+      // Exactly the same field, now inline, remains writable. Binding it later must leave it untouched.
+      ObjectNode inline = field.deepCopy();
+      inline.remove("_valueConstraintRef");
+      inline.put("schema:schemaVersion", "1.6.0");
+      inline.putNull(LinkedData.ID);
+      String tag;
+      try (Response created = asAuthor(baseTestUrl + "/template-fields").post(Entity.json(inline.toString()))) {
+        assertStatus(201, created);
+        tag = created.getHeaderString(HttpHeaders.ETAG);
+        id = json(created).path(LinkedData.ID).asText();
+      }
+      try {
+        field.put(LinkedData.ID, id);
+        String existing = baseTestUrl + "/template-fields/" + URLEncoder.encode(id, StandardCharsets.UTF_8);
+        try (Response result = asAuthor(existing).header(HttpHeaders.IF_MATCH, tag).put(Entity.json(field.toString()))) {
+          assertStatus(403, result);
+        }
+        try (Response read = asAuthor(existing).get()) {
+          assertStatus(200, read);
+          JsonNode document = json(read);
+          Assertions.assertFalse(document.has("_valueConstraintRef"));
+          Assertions.assertEquals("1.6.0", document.path("schema:schemaVersion").asText());
+        }
+      } finally {
+        fields.deleteOne(new org.bson.Document(LinkedData.ID, id));
       }
     } finally {
-      fields.deleteOne(new org.bson.Document(LinkedData.ID, id));
+      JsonMapper.MAPPER.updateValue(TestUtil.getCedarConfig().getValueConstraintFeatures(),
+          java.util.Map.of("bindingWrites", true));
     }
   }
 
