@@ -396,7 +396,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
       } else if (fieldNameList != null) {
         artifacts = findAllArtifactsInService(limit, offset, fieldNameList, FieldNameInEx.INCLUDE);
       } else {
-        artifacts = findAllArtifactsInService(limit, offset, FIELD_NAMES_EXCLUSION_LIST, FieldNameInEx.EXCLUDE);
+        artifacts = findAllArtifactsInService(limit, offset, excludedFields, FieldNameInEx.EXCLUDE);
       }
     } catch (IOException e) {
       return CedarResponse.internalServerError()
