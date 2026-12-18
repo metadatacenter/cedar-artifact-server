@@ -103,4 +103,31 @@ class ArtifactRoutesAuthenticationTest extends BaseServerTest {
     var admin = new Credentials("administrator", key, TestAuthUtil.getAdminUserAuthHeader(config));
     assertEquals(200, TestHttpClient.send(request(path, admin).GET().build()).statusCode());
   }
+
+  @Test
+  void forwardedHttpsOriginIsPreservedOnIndexAndPagingLinks() throws Exception {
+    var config = TestUtil.getCedarConfig();
+    String key = config.getArtifactService().requireApiKey();
+    var indexReq = HttpRequest.newBuilder()
+        .uri(URI.create("http://127.0.0.1:" + getPortNumber() + "/"))
+        .header("X-Forwarded-Proto", "https")
+        .header("X-Forwarded-Host", "artifact.example.org")
+        .header("X-Forwarded-Port", "443")
+        .GET()
+        .build();
+    var indexRes = TestHttpClient.send(indexReq);
+    assertEquals(200, indexRes.statusCode(), indexRes.body());
+    assertTrue(indexRes.body().contains("https://artifact.example.org/"), indexRes.body());
+    assertFalse(indexRes.body().contains("http://artifact.example.org/"), indexRes.body());
+
+    var pageReq = request("/templates?limit=1", new Credentials("normal user", key, authHeaderValue))
+        .header("X-Forwarded-Proto", "https")
+        .header("X-Forwarded-Host", "artifact.example.org")
+        .header("X-Forwarded-Port", "443")
+        .GET()
+        .build();
+    var pageRes = TestHttpClient.send(pageReq);
+    assertEquals(200, pageRes.statusCode(), pageRes.body());
+    assertFalse(pageRes.body().contains("http://artifact.example.org/"), pageRes.body());
+  }
 }
