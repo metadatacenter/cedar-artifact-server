@@ -80,10 +80,10 @@ final class ValueConstraintValidationFixtures {
     return doc;
   }
 
-  /** A valid coded value constraint covering class, ontology and valueSet operands. */
+  /** A valid coded value constraint covering branch, class and ontology operands. */
   static ObjectNode codedMixedOperandsDefinitionJson() throws IOException {
     ObjectNode doc = definitionJson("branch.json");
-    ArrayNode values = ((ObjectNode) doc.get("_valueConstraints")).putArray("values");
+    ArrayNode values = (ArrayNode) doc.at("/_valueConstraints/values");
 
     ObjectNode cls = values.addObject();
     cls.put("type", "class");
@@ -97,12 +97,6 @@ final class ValueConstraintValidationFixtures {
     ontology.put("sourceAcronym", "CL");
     ontology.put("sourceName", "Cell Ontology");
     ontology.put("sourceUri", "https://data.bioontology.org/ontologies/CL");
-
-    ObjectNode valueSet = values.addObject();
-    valueSet.put("type", "valueSet");
-    valueSet.put("sourceAcronym", "CADSR-VS");
-    valueSet.put("termBaseIri", "https://data.bioontology.org/ontologies/CADSR-VS/classes/example");
-    valueSet.put("termBaseLabel", "Example Value Set");
 
     return doc;
   }

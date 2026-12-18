@@ -244,4 +244,19 @@ public class CommandResourceValueConstraintUnitTest {
             .anyMatch(f -> f.category() == ValidationFinding.Category.STRUCTURAL),
         "expected at least one structural finding: " + report.getFindings());
   }
+
+  @Test
+  void retiredValueSetOperandIsRejectedInStandaloneDefinitions() throws Exception {
+    ObjectNode doc = ValueConstraintValidationFixtures.codedMixedOperandsDefinitionJson();
+    ArrayNode values = (ArrayNode) doc.at("/_valueConstraints/values");
+    ObjectNode valueSet = values.addObject();
+    valueSet.put("type", "valueSet");
+    valueSet.put("sourceAcronym", "CADSR-VS");
+    valueSet.put("termBaseIri", "https://data.bioontology.org/ontologies/CADSR-VS/classes/example");
+    valueSet.put("termBaseLabel", "Example Value Set");
+
+    ValidationReport report = CommandResource.validateValueConstraintDocument(doc);
+    assertStructuralFailure(report);
+    Assertions.assertTrue(report.getFindings().stream().anyMatch(f -> "unsupportedOperator".equals(f.code())));
+  }
 }
