@@ -39,6 +39,7 @@ import org.metadatacenter.server.service.mongodb.ValueConstraintServiceMongoDB;
 import org.metadatacenter.util.json.JsonMapper;
 import org.metadatacenter.util.mongo.MongoUtils;
 import org.metadatacenter.util.test.TestAuthUtil;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -332,11 +333,34 @@ public class ValueConstraintWriteTest extends AbstractRestTest {
 
   @ParameterizedTest
   @ValueSource(strings = {YAML, MediaType.APPLICATION_JSON})
-  public void aBioPortalOntologyStoresItsServiceUriFromEitherWireFormat(String format) throws Exception {
+  public void anOntologyStoresTheServiceUriItStatesFromEitherWireFormat(String format) throws Exception {
     String uri = "https://data.bioontology.org/ontologies/CL";
-    String body;
+    try (Response response = post(cellOntologyBody(format, uri), format)) {
+      assertStatus(201, response);
+      JsonNode created = json(response);
+      Assertions.assertEquals(uri, created.at("/_valueConstraints/values/0/sourceUri").asText());
+      Assertions.assertEquals(created, stored(created.get(LinkedData.ID).asText()));
+      assertModelAndValidity(created);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {YAML, MediaType.APPLICATION_JSON})
+  public void anOntologyThatStatesNoServiceUriIsStoredWithoutOne(String format) throws Exception {
+    try (Response response = post(cellOntologyBody(format, null), format)) {
+      assertStatus(201, response);
+      JsonNode created = json(response);
+      Assertions.assertTrue(created.at("/_valueConstraints/values/0/sourceUri").isMissingNode(), created.toString());
+      Assertions.assertEquals("CL", created.at("/_valueConstraints/values/0/sourceAcronym").asText());
+      Assertions.assertEquals(created, stored(created.get(LinkedData.ID).asText()));
+      assertModelAndValidity(created);
+    }
+  }
+
+  /** A draft whose one operand is the Cell Ontology, stating the given service address or none. */
+  private static String cellOntologyBody(String format, @Nullable String uri) throws IOException {
     if (YAML.equals(format)) {
-      body = """
+      return """
           type: value-constraint
           name: Cell types
           description: Terms from the Cell Ontology.
@@ -346,22 +370,17 @@ public class ValueConstraintWriteTest extends AbstractRestTest {
               sourceAcronym: CL
               sourceName: Cell Ontology
               sourceSystem: bioportal
-          """;
-    } else {
-      ObjectNode draft = newDraftJson();
-      draft.put("schema:name", "Cell types").put("schema:description", "Terms from the Cell Ontology.");
-      draft.putObject("_valueConstraints").put("datatype", "iri").putArray("values").addObject()
-          .put("type", "ontology").put("sourceAcronym", "CL").put("sourceName", "Cell Ontology")
-          .put("sourceSystem", "bioportal").put("sourceUri", uri);
-      body = draft.toString();
+          """ + (uri == null ? "" : "    sourceUri: " + uri + "\n");
     }
-    try (Response response = post(body, format)) {
-      assertStatus(201, response);
-      JsonNode created = json(response);
-      Assertions.assertEquals(uri, created.at("/_valueConstraints/values/0/sourceUri").asText());
-      Assertions.assertEquals(created, stored(created.get(LinkedData.ID).asText()));
-      assertModelAndValidity(created);
+    ObjectNode draft = newDraftJson();
+    draft.put("schema:name", "Cell types").put("schema:description", "Terms from the Cell Ontology.");
+    ObjectNode ontology = draft.putObject("_valueConstraints").put("datatype", "iri").putArray("values").addObject()
+        .put("type", "ontology").put("sourceAcronym", "CL").put("sourceName", "Cell Ontology")
+        .put("sourceSystem", "bioportal");
+    if (uri != null) {
+      ontology.put("sourceUri", uri);
     }
+    return draft.toString();
   }
 
   @ParameterizedTest
