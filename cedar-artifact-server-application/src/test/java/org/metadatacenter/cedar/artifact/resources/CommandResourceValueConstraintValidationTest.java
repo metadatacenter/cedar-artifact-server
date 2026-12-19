@@ -252,8 +252,8 @@ public class CommandResourceValueConstraintValidationTest extends AbstractRestTe
       ObjectNode forbiddenNest = ValueConstraintValidationFixtures.definitionJson("text.json");
       forbiddenNest.putObject("@nest");
 
-      ObjectNode unsupportedComposition = ValueConstraintValidationFixtures.definitionJson("branch.json");
-      ((ObjectNode) unsupportedComposition.get("_valueConstraints")).putArray("exclude").addObject()
+      ObjectNode selfReference = ValueConstraintValidationFixtures.definitionJson("branch.json");
+      ((ObjectNode) selfReference.get("_valueConstraints")).putArray("exclude").addObject()
           .put("type", "reference")
           .put("id", ValueConstraintValidationFixtures.BRANCH_ID)
           .put("version", "1.0.0");
@@ -282,11 +282,11 @@ public class CommandResourceValueConstraintValidationTest extends AbstractRestTe
             report.at("/errors/0/additionalInfo/schemaFile").asText(), report.toString());
       }
 
-      try (Response r4 = postJson(CedarResourceType.Types.VALUE_CONSTRAINT, unsupportedComposition.toString())) {
+      try (Response r4 = postJson(CedarResourceType.Types.VALUE_CONSTRAINT, selfReference.toString())) {
         Assertions.assertEquals(200, r4.getStatus());
         JsonNode report = readJson(r4);
         assertInvalidReport(report);
-        Assertions.assertTrue(ValueConstraintValidationFixtures.hasFindingCode(report, "unsupportedOperator"),
+        Assertions.assertTrue(ValueConstraintValidationFixtures.hasFindingCode(report, "dependency-cycle"),
             report.toString());
       }
 

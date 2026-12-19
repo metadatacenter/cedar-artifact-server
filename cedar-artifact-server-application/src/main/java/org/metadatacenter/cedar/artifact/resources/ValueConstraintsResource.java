@@ -32,6 +32,8 @@ import jakarta.ws.rs.core.Response;
 import org.jspecify.annotations.Nullable;
 import org.metadatacenter.artifacts.model.core.fields.constraints.VersionSpec;
 import org.metadatacenter.artifacts.model.valueconstraint.ValueConstraintArtifact;
+import org.metadatacenter.artifacts.model.valueconstraint.ValueConstraintException;
+import org.metadatacenter.artifacts.model.valueconstraint.ValueConstraintFailure;
 import org.metadatacenter.artifacts.util.ControlledTermVersionFreezer;
 import org.metadatacenter.artifacts.util.StrictValueConstraintFreezer;
 import org.metadatacenter.cedar.util.dw.ratelimit.UserRateLimits;
@@ -528,8 +530,11 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
 
     ArtifactWithRevision<JsonNode> created;
     try {
-      created = valueConstraintService.createValueConstraintWithRevision(canonical.deepCopy());
-    } catch (ArtifactRevisionConflictException e) {
+      created = guardedWrite(canonical, -1L,
+          () -> valueConstraintService.createValueConstraintWithRevision(canonical.deepCopy()));
+    } catch (ReferencedRevisionUnavailable e) {
+      return referencedRevisionUnavailable(CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED, id);
+    } catch (ArtifactRevisionConflictException | ArtifactServerResourceNotFoundException e) {
       return movedOnResponse(id, null);
     } catch (IllegalArgumentException e) {
       return storeRefusal(CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED, id, e);
@@ -707,8 +712,12 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
       throw new IllegalStateException("The rendering of a value constraint changed its identity or lifecycle");
     }
 
+    String target = id;
     try {
-      valueConstraintService.updateValueConstraint(id, canonical.deepCopy(), currentRevision);
+      guardedWrite(canonical, currentRevision,
+          () -> valueConstraintService.updateValueConstraint(target, canonical.deepCopy(), currentRevision));
+    } catch (ReferencedRevisionUnavailable e) {
+      return referencedRevisionUnavailable(CedarErrorKey.VALUE_CONSTRAINT_NOT_UPDATED, id);
     } catch (PublishedArtifactImmutableException e) {
       return publishedRefusal(id);
     } catch (ArtifactRevisionConflictException e) {
@@ -958,7 +967,10 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
     }
 
     try {
-      valueConstraintService.updateValueConstraint(id, canonical.deepCopy(), currentRevision);
+      guardedWrite(canonical, currentRevision,
+          () -> valueConstraintService.updateValueConstraint(id, canonical.deepCopy(), currentRevision));
+    } catch (ReferencedRevisionUnavailable e) {
+      return referencedRevisionUnavailable(errorKey, id);
     } catch (PublishedArtifactImmutableException e) {
       return publishedSinceRead(id);
     } catch (ArtifactRevisionConflictException e) {
@@ -1545,7 +1557,84 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
           .message(roundTripFailure)
           .build());
     }
+    try {
+      ValueConstraintDependencyCheck.verify(model, valueConstraintService::findValueConstraint);
+    } catch (ValueConstraintException e) {
+      throw new Refused(dependencyRefusal(errorKey, id, e));
+    } catch (IOException e) {
+      throw new CedarProcessingException(e);
+    }
     return canonical;
+  }
+
+  /** The refusal of a definition whose references do not resolve to published coded revisions. */
+  private static Response dependencyRefusal(CedarErrorKey errorKey, @Nullable String id, ValueConstraintException e) {
+    return withId(CedarResponse.badRequest(), id)
+        .header(CustomHttpConstants.HEADER_CEDAR_VALIDATION_STATUS, CedarValidationReport.IS_INVALID)
+        .errorKey(errorKey)
+        .errorReasonKey(ValueConstraintDependencyCheck.reason(e.failure()))
+        .parameter("path", e.path())
+        .parameter("failure", e.failure().code())
+        .message("Invalid value constraint reference: " + e.detail())
+        .build();
+  }
+
+  /**
+   * A refusal the store gave a write the reference guard ran. The guard settles its reservation on any
+   * {@link ArtifactRevisionConflictException}, so the store's own refusals travel through it in this wrapper and are
+   * told apart from the guard's refusal of a referenced revision.
+   */
+  private static final class StoreRefusal extends ArtifactRevisionConflictException {
+    private final transient RuntimeException refusal;
+
+    StoreRefusal(RuntimeException refusal) {
+      super("The store refused the write", refusal);
+      this.refusal = refusal;
+    }
+  }
+
+  /** A revision the definition references stopped being published, or is being deleted. Nothing was written. */
+  private static final class ReferencedRevisionUnavailable extends Exception {
+    ReferencedRevisionUnavailable(Throwable cause) {
+      super(cause.getMessage(), cause);
+    }
+  }
+
+  /**
+   * Runs the write of a definition under the reference guard. The guard reserves every revision the definition
+   * references against deletion, requires each to be published, and only then lets the write run. A definition
+   * without references is written directly.
+   *
+   * @param expectedRevision the revision a replacement names, or -1 for a create
+   * @throws ReferencedRevisionUnavailable when the guard refuses a referenced revision
+   */
+  private <T> T guardedWrite(ObjectNode canonical, long expectedRevision,
+                             ValueConstraintReferenceGuard.ReferrerWrite<T> write)
+      throws IOException, ArtifactServerResourceNotFoundException, ReferencedRevisionUnavailable {
+    try {
+      return referenceGuard.write(ValueConstraintReferenceGuard.Referrer.VALUE_CONSTRAINT, canonical,
+          expectedRevision, () -> {
+            try {
+              return write.run();
+            } catch (ArtifactRevisionConflictException | IllegalArgumentException refused) {
+              throw new StoreRefusal(refused);
+            }
+          });
+    } catch (StoreRefusal e) {
+      throw e.refusal;
+    } catch (ArtifactRevisionConflictException e) {
+      throw new ReferencedRevisionUnavailable(e);
+    }
+  }
+
+  /** The refusal of a write whose referenced revision was withdrawn or fenced for deletion while it ran. */
+  private static Response referencedRevisionUnavailable(CedarErrorKey errorKey, @Nullable String id) {
+    return withId(CedarResponse.conflict(), id)
+        .errorKey(errorKey)
+        .errorReasonKey(CedarErrorReasonKey.DEPENDENCY_UNAVAILABLE)
+        .message("A value constraint this one references is no longer published, or is being deleted; nothing "
+            + "was written")
+        .build();
   }
 
   /** Why the rendering would not survive a reader, or null when it reads back to itself from JSON and YAML. */
@@ -1566,13 +1655,16 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
 
   private static Response invalidDocument(CedarErrorKey errorKey, @Nullable String id,
                                           ValueConstraintCodec.InvalidValueConstraintException e) {
-    return withId(CedarResponse.badRequest(), id)
+    CedarResponse.CedarResponseBuilder refusal = withId(CedarResponse.badRequest(), id)
         .header(CustomHttpConstants.HEADER_CEDAR_VALIDATION_STATUS, CedarValidationReport.IS_INVALID)
         .errorKey(errorKey)
-        .errorReasonKey(CedarErrorReasonKey.fromCode(e.reason()))
+        .errorReasonKey(ValueConstraintDependencyCheck.reason(e.reason()))
         .parameter("path", e.path())
-        .message(e.getMessage())
-        .build();
+        .message(e.getMessage());
+    if (ValueConstraintFailure.DEPENDENCY_CYCLE.code().equals(e.reason())) {
+      refusal.parameter("failure", e.reason());
+    }
+    return refusal.build();
   }
 
   private static Response lifecycleRefusal(String reason, String key, String message) {

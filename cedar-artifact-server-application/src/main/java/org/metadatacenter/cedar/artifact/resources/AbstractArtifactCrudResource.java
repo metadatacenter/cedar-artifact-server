@@ -202,16 +202,39 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
     // resource service write routes opt in. Never consume a flag from the submitted document.
     boolean resolve = verifiedInternal && uriInfo != null
         && List.of("true").equals(uriInfo.getQueryParameters().get(ValueConstraintQuery.RESOLVE));
-    return verifySources(artifact, prior, "", resolve, new java.util.HashMap<>(), 0);
+    try {
+      return verifySources(artifact, prior, "", resolve, new java.util.HashMap<>(), publishedDefinitions(), 0);
+    } catch (java.io.UncheckedIOException e) {
+      throw e.getCause();
+    }
+  }
+
+  /**
+   * The published revisions a composed snapshot references, read from the store by exact identity and version.
+   * Each distinct revision is read once per write. The store is trusted: a dependency of a revision the writer may
+   * bind is part of that revision's rules, so the writer need not be able to read it.
+   */
+  private ValueConstraintBindingValidator.DefinitionSource publishedDefinitions() {
+    java.util.Map<String, Optional<JsonNode>> read = new java.util.HashMap<>();
+    return (id, version) -> read.computeIfAbsent(id + "@" + version, key -> {
+      if (bindingSources == null) return Optional.empty();
+      try {
+        ArtifactWithRevision<JsonNode> stored = bindingSources.findPublishedValueConstraint(id, version);
+        return stored == null ? Optional.empty() : Optional.of(stored.content());
+      } catch (IOException e) {
+        throw new java.io.UncheckedIOException(e);
+      }
+    }).orElse(null);
   }
 
   private @Nullable Response verifySources(JsonNode node, @Nullable JsonNode prior, String path, boolean resolve,
-      java.util.Map<JsonNode, JsonNode> revisions, int depth) throws IOException {
+      java.util.Map<JsonNode, JsonNode> revisions, ValueConstraintBindingValidator.DefinitionSource dependencies,
+      int depth) throws IOException {
     if (!node.isObject()) return null;
     if (depth > 96) return bindingFailure("bindingDepthExceeded", path);
     if (prior != null && prior.path("items").isObject()) prior = prior.get("items");
     if (node.path("items").isObject())
-      return verifySources(node.get("items"), prior, path + "/items", resolve, revisions, depth + 1);
+      return verifySources(node.get("items"), prior, path + "/items", resolve, revisions, dependencies, depth + 1);
     JsonNode ref = node.get("_valueConstraintRef");
     if (ref != null) {
       boolean retained = prior != null && !node.path("@id").asText("").isEmpty()
@@ -230,13 +253,14 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
         source = stored.content();
         revisions.put(ref, source);
       }
-      var issues = ValueConstraintBindingValidator.verifyBindingAgainstSource(node, source, path);
+      var issues = ValueConstraintBindingValidator.verifyBindingAgainstSource(node, source, dependencies, path);
       return issues.isEmpty() ? null : bindingFailure(issues.get(0).code(), issues.get(0).path());
     }
     for (var property : node.path("properties").properties()) {
       String key = property.getKey();
       Response error = verifySources(property.getValue(), prior == null ? null : prior.path("properties").get(key),
-          path + "/properties/" + key.replace("~", "~0").replace("/", "~1"), resolve, revisions, depth + 1);
+          path + "/properties/" + key.replace("~", "~0").replace("/", "~1"), resolve, revisions, dependencies,
+          depth + 1);
       if (error != null) return error;
     }
     return null;
@@ -244,7 +268,9 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
 
   private static Response bindingFailure(String reason, String path) {
     return CedarResponse.badRequest().errorKey(CedarErrorKey.INVALID_DATA)
-        .errorReasonKey(CedarErrorReasonKey.fromCode(reason)).parameter("path", path).message("Invalid value constraint binding").build();
+        .errorReasonKey("bindingDependencyCycle".equals(reason) ? CedarErrorReasonKey.INVALID_RULE
+            : CedarErrorReasonKey.fromCode(reason))
+        .parameter("path", path).message("Invalid value constraint binding").build();
   }
 
   // Traverse schema occurrences only. A user key, a JSON-LD context or an instance value can

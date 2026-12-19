@@ -148,7 +148,7 @@ public class CommandResourceValueConstraintUnitTest {
     ((ObjectNode) intWithDecimals.get("_valueConstraints")).put("datatype", "xsd:int").put("decimalPlaces", 2);
     assertStructuralFailure(CommandResource.validateValueConstraintDocument(intWithDecimals));
 
-    // Coded: empty values and unsupported composition operators
+    // Coded: empty values, an intersection of fewer than two operands, and a rule that refers to its own revision
     ObjectNode emptyCoded = ValueConstraintValidationFixtures.definitionJson("branch.json");
     ((ObjectNode) emptyCoded.get("_valueConstraints")).putArray("values");
     assertStructuralFailure(CommandResource.validateValueConstraintDocument(emptyCoded));
@@ -161,7 +161,7 @@ public class CommandResourceValueConstraintUnitTest {
     ValidationReport intersectionReport = CommandResource.validateValueConstraintDocument(compositeIntersection);
     assertStructuralFailure(intersectionReport);
     Assertions.assertTrue(intersectionReport.getFindings().stream()
-        .anyMatch(f -> "unsupportedOperator".equals(f.code())));
+        .anyMatch(f -> "/_valueConstraints/values/0".equals(f.path())), intersectionReport.toString());
 
     ObjectNode withExclude = ValueConstraintValidationFixtures.definitionJson("branch.json");
     ((ObjectNode) withExclude.get("_valueConstraints")).putArray("exclude").addObject()
@@ -171,7 +171,7 @@ public class CommandResourceValueConstraintUnitTest {
     ValidationReport excludeReport = CommandResource.validateValueConstraintDocument(withExclude);
     assertStructuralFailure(excludeReport);
     Assertions.assertTrue(excludeReport.getFindings().stream()
-        .anyMatch(f -> "unsupportedOperator".equals(f.code())));
+        .anyMatch(f -> "dependency-cycle".equals(f.code())), excludeReport.toString());
   }
 
   // ------------------------------------------------------------------------- model reader & renderer verdict
