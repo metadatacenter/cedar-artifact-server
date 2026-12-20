@@ -10,12 +10,13 @@ import java.util.List;
  * Decides whether this server may write a standalone value constraint.
  *
  * <p>A draft can be created or replaced when the deployment has enabled definition writes and this server can judge
- * a definition before storing it. The switch is off by default. The server reads every definition with the
+ * a definition before storing it. The switch is on by default. The server reads every definition with the
  * artifact library's value-constraint reader, renders it and validates it against the value-constraint meta-schema,
  * so model support is available.
  *
  * <p>The lifecycle changes through internal transitions, and through nothing else. Publication replaces a draft
- * with its published revision, and a successor creates a new draft that follows a published revision. Only the
+ * with its published revision, and a successor creates a new draft that follows a published revision, at a minted
+ * identity by POST or at the unused identity of the path by PUT. Only the
  * public resource server requests a transition. It names the transition in the {@value #TRANSITION_PARAMETER} query
  * parameter, on a request that the service filter has authenticated with the internal service key. A transition is a
  * write, so it is also refused while definition writes are disabled.
@@ -40,7 +41,7 @@ final class ValueConstraintWriteGate {
         "The lifecycle of a value constraint changes only through the publication and successor transitions."),
     UNEXPECTED_TRANSITION("unexpectedTransition",
         "The request names a lifecycle transition this method does not perform. Publication is a PUT and a "
-            + "successor is a POST, each named exactly once."),
+            + "successor is a POST or a PUT at an unused identity, each named exactly once."),
     TRUSTED_SERVICE_REQUIRED("trustedServiceRequired",
         "A lifecycle transition is accepted only from an authenticated internal service.");
 
@@ -65,7 +66,10 @@ final class ValueConstraintWriteGate {
   enum Transition {
     /** Replaces a draft with its published revision. Requested with PUT on the draft, conditionally. */
     PUBLISH("publish", "PUT"),
-    /** Creates a draft at a fresh identity that follows a published revision. Requested with POST. */
+    /**
+     * Creates a draft that follows a published revision, at a minted identity when requested with POST, or at the
+     * unused identity of the path when requested with PUT.
+     */
     SUCCESSOR("successor", "POST"),
     /** A new series, minted by POST or created at a checked, unused identity by PUT. */
     COPY("copy", "POST");
@@ -138,8 +142,9 @@ final class ValueConstraintWriteGate {
     }
     Transition requested = null;
     for (Transition candidate : Transition.values()) {
+      // A copy and a successor also create at an identity the resource server chose, by PUT.
       if (candidate.value().equals(values.get(0)) && (candidate.method().equals(method)
-          || candidate == Transition.COPY && "PUT".equals(method))) {
+          || (candidate == Transition.COPY || candidate == Transition.SUCCESSOR) && "PUT".equals(method))) {
         requested = candidate;
       }
     }

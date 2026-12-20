@@ -19,6 +19,7 @@ class OpenApiContractTest {
 
   private static final String SCHEMA_ARTIFACT = "#/components/schemas/SchemaArtifactDocument";
   private static final String INSTANCE_ARTIFACT = "#/components/schemas/InstanceArtifactDocument";
+  private static final String VALUE_CONSTRAINT = "#/components/schemas/ValueConstraintDocument";
   private static final String CEDAR_ERROR = "#/components/schemas/CedarError";
 
   @Test
@@ -28,6 +29,31 @@ class OpenApiContractTest {
       assertArtifactRoutes(spec, path, SCHEMA_ARTIFACT);
     }
     assertArtifactRoutes(spec, "/template-instances", INSTANCE_ARTIFACT);
+  }
+
+  /**
+   * A value constraint has a schema of its own: its type IRI and versioning keys, its rules under
+   * {@code _valueConstraints}, and none of a schema artifact's JSON Schema keys. Every value-constraint route
+   * publishes it in every representation.
+   */
+  @Test
+  void valueConstraintRoutesPublishTheValueConstraintSchema() throws IOException {
+    JsonNode spec = readSpec();
+    assertArtifactRoutes(spec, "/value-constraints", VALUE_CONSTRAINT);
+    JsonNode document = spec.at("/components/schemas/ValueConstraintDocument");
+    assertTrue(document.path("additionalProperties").asBoolean(), "a value constraint stays open");
+    assertEquals("[\"https://schema.metadatacenter.org/core/ValueConstraint\"]",
+        document.at("/properties/@type/enum").toString());
+    for (String key : new String[]{"@id", "@context", "schema:name", "pav:version", "bibo:status",
+        "pav:previousVersion", "pav:derivedFrom", "schema:identifier", "_valueConstraints", "_annotations"}) {
+      assertTrue(document.path("properties").has(key), "ValueConstraintDocument documents " + key);
+    }
+    for (String key : new String[]{"$schema", "properties", "required", "_ui"}) {
+      assertFalse(document.path("properties").has(key), "a value constraint has no " + key);
+    }
+    assertFalse(document.has("required"), "no key is required of every value constraint body");
+    assertEquals(VALUE_CONSTRAINT, spec.path("paths").path("/artifact-validations/value-constraint").path("post")
+        .path("requestBody").path("content").path("application/json").path("schema").path("$ref").asText());
   }
 
   @Test

@@ -97,10 +97,12 @@ public class CommandResource extends AbstractArtifactServerResource {
           + "model-level validity (meta-schema, semantic rule checks, model reader and JSON/YAML "
           + "renderability) without persistence, repository lookup or terminology verification. "
           + "The report is returned with 200 whether or not the value constraint is valid: an invalid "
-          + "artifact is an answer, not a failed request.")
+          + "artifact is an answer, not a failed request. While the deployment disables composition, a definition "
+          + "stating an intersection, a reference to another value constraint or an exclusion is refused with 403 "
+          + "(compositionDisabled), as its write would be.")
   @RequestBody(required = true, description = "The canonical JSON value constraint to validate.",
       content = @Content(mediaType = MediaType.APPLICATION_JSON,
-          schema = @Schema(implementation = SchemaArtifactDocument.class)))
+          schema = @Schema(implementation = org.metadatacenter.util.artifact.ValueConstraintDocument.class)))
   @ApiResponses({
       @ApiResponse(responseCode = "200", description = "The validation report",
           content = @Content(schema = @Schema(implementation = CedarValidationReport.class))),
@@ -108,6 +110,9 @@ public class CommandResource extends AbstractArtifactServerResource {
           description = "The body is empty or is not a single JSON object"),
       @ApiResponse(responseCode = "401", content = @Content(schema = @Schema(implementation = CedarError.class)),
           description = "Unauthorized"),
+      @ApiResponse(responseCode = "403", content = @Content(schema = @Schema(implementation = CedarError.class)),
+          description = "The deployment disables composition and the definition states a composite rule "
+              + "(compositionDisabled)"),
       @ApiResponse(responseCode = "415", content = @Content(schema = @Schema(implementation = CedarError.class)),
           description = "Unsupported media type"),
       @ApiResponse(responseCode = "500", content = @Content(schema = @Schema(implementation = CedarError.class)),
@@ -118,6 +123,13 @@ public class CommandResource extends AbstractArtifactServerResource {
     c.must(c.user()).be(LoggedIn);
 
     ObjectNode document = parseValueConstraintBody(requestBody);
+    // A definition the write would refuse for its composite rules is not reported as saveable.
+    Response compositionRefusal = org.metadatacenter.util.artifact.ValueConstraintComposition.refusal(
+        cedarConfig.getValueConstraintFeatures() == null || cedarConfig.getValueConstraintFeatures().isComposition(),
+        document, CedarErrorKey.CONTENT_NOT_VALID);
+    if (compositionRefusal != null) {
+      return compositionRefusal;
+    }
     ValidationReport validationReport = validateValueConstraintDocument(document);
     return Response.ok().entity(validationReport).build();
   }

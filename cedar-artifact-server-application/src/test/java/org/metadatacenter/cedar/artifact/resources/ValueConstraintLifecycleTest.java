@@ -461,6 +461,103 @@ public class ValueConstraintLifecycleTest extends AbstractRestTest {
     Assertions.assertEquals(predecessor, stored(previousId));
   }
 
+  private Response createSuccessorAt(String id, JsonNode body) {
+    return asAuthor(route(id) + "?" + TRANSITION + "=successor").put(Entity.json(body.toString()));
+  }
+
+  private static ObjectNode successorBodyAt(String id, String previousId, String version) throws IOException {
+    return successorBody(previousId, version).put(LinkedData.ID, id);
+  }
+
+  /**
+   * The resource server creates a successor at the identity its caller chose, by PUT with the successor transition.
+   * A repeat of that request, as after a lost answer, finds the identity taken and changes nothing, and the
+   * predecessor can not gain a second successor at another identity.
+   */
+  @Test
+  public void aSuccessorIsCreatedAtAChosenIdentityAndARepeatFindsItTaken() throws Exception {
+    JsonNode predecessor = publishText("1.2.2");
+    String previousId = predecessor.path(LinkedData.ID).asText();
+    String chosen = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.VALUE_CONSTRAINT);
+    ObjectNode body = successorBodyAt(chosen, previousId, "1.3.0");
+
+    Response response = createSuccessorAt(chosen, body);
+    assertStatus(201, response);
+    Assertions.assertNotNull(response.getHeaderString(HttpHeaders.ETAG));
+    JsonNode successor = json(response);
+    Assertions.assertEquals(chosen, successor.path(LinkedData.ID).asText());
+    Assertions.assertTrue(response.getLocation().toString().endsWith(URLEncoder.encode(chosen, StandardCharsets.UTF_8)),
+        response.getLocation().toString());
+    Assertions.assertEquals("bibo:draft", successor.path("bibo:status").asText());
+    Assertions.assertEquals("1.3.0", successor.path("pav:version").asText());
+    Assertions.assertEquals(previousId, successor.path("pav:previousVersion").asText());
+    Assertions.assertEquals(successor, stored(chosen));
+    assertModelAndValidity(stored(chosen));
+    Assertions.assertEquals(predecessor, stored(previousId), "creating a successor leaves the predecessor intact");
+
+    long count = storedCount();
+    Response repeated = createSuccessorAt(chosen, body);
+    assertStatus(409, repeated);
+    Assertions.assertEquals(CedarErrorKey.NODE_ALREADY_PRESENT.getValue(), json(repeated).path("errorKey").asText());
+    Assertions.assertEquals(count, storedCount());
+    Assertions.assertEquals(successor, stored(chosen), "a repeated create leaves the successor as it was");
+
+    String other = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.VALUE_CONSTRAINT);
+    assertRefused(createSuccessorAt(other, successorBodyAt(other, previousId, "2.0.0")), 409, "successorExists",
+        count, previousId, predecessor);
+
+    // The draft at the chosen identity is then published above its predecessor, keeping its link.
+    Response published = publish(chosen, response.getHeaderString(HttpHeaders.ETAG), publication(successor, "1.3.0"));
+    assertStatus(200, published);
+    Assertions.assertEquals(previousId, stored(chosen).path("pav:previousVersion").asText());
+  }
+
+  /** A successor at a chosen identity asserts that nothing is stored there; it never replaces or names a revision. */
+  @Test
+  public void aSuccessorAtAChosenIdentityIsRefusedWhenItCanNotBeANewDraft() throws Exception {
+    JsonNode predecessor = publishText("1.2.2");
+    String previousId = predecessor.path(LinkedData.ID).asText();
+    long count = storedCount();
+    String chosen = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.VALUE_CONSTRAINT);
+
+    Response withIfMatch = asAuthor(route(chosen) + "?" + TRANSITION + "=successor").header(HttpHeaders.IF_MATCH, "\"1\"")
+        .put(Entity.json(successorBodyAt(chosen, previousId, "1.3.0").toString()));
+    assertStatus(412, withIfMatch);
+    String other = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.VALUE_CONSTRAINT);
+    assertStatus(400, createSuccessorAt(chosen, successorBodyAt(other, previousId, "1.3.0")));
+    String field = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.FIELD);
+    assertStatus(400, createSuccessorAt(field, successorBodyAt(field, previousId, "1.3.0")));
+    // The predecessor's own identity is taken.
+    assertStatus(409, createSuccessorAt(previousId, successorBodyAt(previousId, previousId, "1.3.0")));
+    assertRefused(createSuccessorAt(chosen, successorBodyAt(chosen, previousId, "1.2.2")), 400,
+        "versionNotAbovePredecessor", count, previousId, predecessor);
+
+    definitionWrites(false);
+    assertRefused(createSuccessorAt(chosen, successorBodyAt(chosen, previousId, "1.3.0")), 403,
+        "definitionWritesDisabled", count, previousId, predecessor);
+    definitionWrites(true);
+    Assertions.assertEquals(count, storedCount());
+    Assertions.assertNull(service.findValueConstraintWithRevision(chosen));
+  }
+
+  /** Two successors at two chosen identities race for one predecessor; the unique predecessor index stores one. */
+  @Test
+  public void competingSuccessorsAtChosenIdentitiesCommitOneDraft() throws Exception {
+    JsonNode predecessor = publishText("1.0.0");
+    String previousId = predecessor.path(LinkedData.ID).asText();
+    String left = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.VALUE_CONSTRAINT);
+    String right = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.VALUE_CONSTRAINT);
+    long count = storedCount();
+    Race result = race(() -> createSuccessorAt(left, successorBodyAt(left, previousId, "1.1.0")),
+        () -> createSuccessorAt(right, successorBodyAt(right, previousId, "2.0.0")), 201);
+    Assertions.assertEquals(409, result.loserStatus(), result.refusal().toString());
+    Assertions.assertEquals("successorExists", result.refusal().path("errorReasonKey").asText());
+    String winner = result.firstWon() ? left : right;
+    Assertions.assertEquals(winner, result.winner().path(LinkedData.ID).asText());
+    Assertions.assertEquals(count + 1, storedCount());
+    Assertions.assertNull(service.findValueConstraintWithRevision(result.firstWon() ? right : left));
+  }
+
   private record Race(boolean firstWon, JsonNode winner, int loserStatus, JsonNode refusal) {}
 
   private static Race race(Callable<Response> left, Callable<Response> right, int success) throws Exception {
@@ -628,12 +725,21 @@ public class ValueConstraintLifecycleTest extends AbstractRestTest {
     Draft draft = createTextDraft();
     long count = storedCount();
     ObjectNode body = publication(draft.document(), "1.0.0");
-    for (String query : List.of("=successor", "=", "", "=restore", "=unpublish", "=PUBLISH",
-        "=publish&" + TRANSITION + "=publish")) {
+    for (String query : List.of("=", "", "=restore", "=unpublish", "=PUBLISH",
+        "=publish&" + TRANSITION + "=publish", "=successor&" + TRANSITION + "=successor")) {
       Response response = asAuthor(route(draft.id()) + "?" + TRANSITION + query)
           .header(HttpHeaders.IF_MATCH, draft.etag()).put(Entity.json(body.toString()));
       assertRefused(response, 400, "unexpectedTransition", count, draft.id(), draft.document());
     }
+    // A successor by PUT only creates at an unused identity: it names no revision and replaces nothing.
+    Response successorWithIfMatch = asAuthor(route(draft.id()) + "?" + TRANSITION + "=successor")
+        .header(HttpHeaders.IF_MATCH, draft.etag()).put(Entity.json(body.toString()));
+    assertStatus(412, successorWithIfMatch);
+    Response successorOverADraft = asAuthor(route(draft.id()) + "?" + TRANSITION + "=successor")
+        .put(Entity.json(body.toString()));
+    assertStatus(409, successorOverADraft);
+    Assertions.assertEquals(count, storedCount());
+    Assertions.assertEquals(draft.document(), stored(draft.id()));
     Response postPublish = asAuthor(route() + "?" + TRANSITION + "=publish")
         .post(Entity.json(newDraftJson().toString()));
     assertRefused(postPublish, 400, "unexpectedTransition", count, draft.id(), draft.document());

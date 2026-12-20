@@ -495,4 +495,63 @@ public class ValueConstraintCompositionTest extends ValueConstraintRestSupport {
     }
     Assertions.assertTrue(referrers(id(leaf)).contains(fieldId));
   }
+
+  // ------------------------------------------------------------------------------------------ composition switch
+
+  private static void composition(boolean enabled) throws IOException {
+    JsonMapper.MAPPER.updateValue(TestUtil.getCedarConfig().getValueConstraintFeatures(),
+        Map.of("composition", enabled));
+  }
+
+  @Test
+  public void compositionIsEnabledByDefault() {
+    Assertions.assertTrue(TestUtil.getCedarConfig().getValueConstraintFeatures().isComposition());
+  }
+
+  /**
+   * With composition disabled, every write of a definition stating a reference, an intersection or an exclusion is
+   * refused with 403 compositionDisabled and leaves the store unchanged: a create, a copy, a replacement and a
+   * publication. A flat definition is still created and published, and every stored definition is still read.
+   */
+  @Test
+  public void withCompositionDisabledCompositeWritesAreRefusedWhileFlatWritesAndReadsWork() throws Exception {
+    JsonNode cells = publishedClasses("Switch cells", "9000091");
+    ObjectNode referencing = codedDraft("Switch reference", list(reference(id(cells), "1.0.0")), null);
+    ObjectNode intersecting = codedDraft("Switch intersection",
+        list(intersection(branchOperand(), classOperand("9000092", "switch cell"))), null);
+    ObjectNode excluding = codedDraft("Switch exclusion", list(branchOperand()),
+        list(classOperand("9000093", "excluded cell")));
+    Draft composedDraft = draft(referencing.deepCopy());
+
+    composition(false);
+    try {
+      long count = storedCount();
+      for (ObjectNode body : List.of(referencing, intersecting, excluding)) {
+        assertRefused(create(body), 403, "compositionDisabled", count);
+      }
+      String copyId = newId();
+      ObjectNode copy = referencing.deepCopy().put(LinkedData.ID, copyId).put("pav:derivedFrom", composedDraft.id());
+      assertRefused(asAuthor(route(copyId) + "?" + TRANSITION + "=copy").put(Entity.json(copy.toString())), 403,
+          "compositionDisabled", count);
+
+      ObjectNode replacement = composedDraft.document().deepCopy();
+      replacement.put("schema:description", "Edited while composition is disabled.");
+      assertRefused(asAuthor(route(composedDraft.id())).header(HttpHeaders.IF_MATCH, composedDraft.etag())
+          .put(Entity.json(replacement.toString())), 403, "compositionDisabled", count);
+      assertRefused(publish(composedDraft, "1.0.0"), 403, "compositionDisabled", count);
+      Assertions.assertEquals(composedDraft.document(), stored(composedDraft.id()),
+          "a refused write leaves the stored draft as it was");
+
+      Response read = asAuthor(route(composedDraft.id())).get();
+      assertStatus(200, read);
+      Assertions.assertEquals(composedDraft.document(), json(read));
+
+      Draft flat = draft(codedDraft("Switch flat", list(classOperand("9000094", "flat cell")), null));
+      assertStatus(200, publish(flat, "1.0.0"));
+      Assertions.assertEquals(count + 1, storedCount());
+    } finally {
+      composition(true);
+    }
+    assertStatus(200, publish(composedDraft, "1.0.0"));
+  }
 }

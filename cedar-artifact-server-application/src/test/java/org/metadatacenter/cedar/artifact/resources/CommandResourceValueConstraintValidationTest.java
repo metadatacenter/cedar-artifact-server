@@ -46,7 +46,8 @@ import static jakarta.ws.rs.core.HttpHeaders.AUTHORIZATION;
  * with {@code /artifact-validations/{field,element,template}} for both 1.6.0 and bound 1.7.0 schemas.
  *
  * <p>Runs with the default deployment flags ({@code definitionWrites=true}, {@code bindingWrites=true},
- * {@code composition=false}) and verifies that no validation call persists, modifies or leaks store state.
+ * {@code composition=true}) and verifies that no validation call persists, modifies or leaks store state. One case
+ * turns composition off and restores it.
  */
 public class CommandResourceValueConstraintValidationTest extends AbstractRestTest {
 
@@ -67,7 +68,7 @@ public class CommandResourceValueConstraintValidationTest extends AbstractRestTe
     ValueConstraintFeaturesConfig features = config.getValueConstraintFeatures();
     Assertions.assertTrue(features.isDefinitionWrites(), "definition writes are enabled by default");
     Assertions.assertTrue(features.isBindingWrites(), "binding writes are enabled by default");
-    Assertions.assertFalse(features.isComposition(), "composition must stay disabled");
+    Assertions.assertTrue(features.isComposition(), "composition is enabled by default");
 
     mongoConfig = config.getArtifactServerConfig();
     MongoClient client = CedarDataServices.getInstance().getMongoClientFactoryForDocuments().getClient();
@@ -229,6 +230,53 @@ public class CommandResourceValueConstraintValidationTest extends AbstractRestTe
       }
     }
 
+    assertCountsUnchanged(before);
+  }
+
+  /**
+   * With composition disabled, a definition stating a reference operand, an intersection or an exclusion is refused
+   * with 403 compositionDisabled, as its write would be, while a flat definition is still validated. Nothing is
+   * persisted either way.
+   */
+  @Test
+  public void withCompositionDisabledACompositeDefinitionIsRefusedAndAFlatOneValidated() throws Exception {
+    Map<CedarResourceType, Long> before = snapshotCollectionCounts();
+    ObjectNode referencing = ValueConstraintValidationFixtures.definitionJson("branch.json");
+    ((ObjectNode) referencing.get("_valueConstraints")).putArray("exclude").addObject()
+        .put("type", "reference")
+        .put("id", "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000099")
+        .put("version", "1.0.0");
+    ObjectNode intersecting = ValueConstraintValidationFixtures.definitionJson("branch.json");
+    com.fasterxml.jackson.databind.node.ArrayNode values =
+        (com.fasterxml.jackson.databind.node.ArrayNode) intersecting.at("/_valueConstraints/values");
+    ObjectNode intersection = JsonMapper.MAPPER.createObjectNode().put("type", "intersection");
+    intersection.putArray("of").add(values.get(0).deepCopy()).add(values.get(0).deepCopy());
+    values.removeAll().add(intersection);
+
+    ValueConstraintFeaturesConfig features = TestUtil.getCedarConfig().getValueConstraintFeatures();
+    JsonMapper.MAPPER.updateValue(features, Map.of("composition", false));
+    try {
+      for (ObjectNode composite : List.of(referencing, intersecting)) {
+        try (Response response = postJson(CedarResourceType.Types.VALUE_CONSTRAINT, composite.toString())) {
+          JsonNode error = readJson(response);
+          Assertions.assertEquals(403, response.getStatus(), error.toString());
+          Assertions.assertEquals("compositionDisabled", error.path("errorReasonKey").asText(), error.toString());
+        }
+      }
+      for (ObjectNode flat : List.of(ValueConstraintValidationFixtures.definitionJson("text.json"),
+          ValueConstraintValidationFixtures.definitionJson("branch.json"))) {
+        try (Response response = postJson(CedarResourceType.Types.VALUE_CONSTRAINT, flat.toString())) {
+          Assertions.assertEquals(200, response.getStatus());
+          assertValidReport(readJson(response));
+        }
+      }
+    } finally {
+      JsonMapper.MAPPER.updateValue(features, Map.of("composition", true));
+    }
+    // With composition enabled again, the same definitions are judged on their merits rather than refused.
+    try (Response response = postJson(CedarResourceType.Types.VALUE_CONSTRAINT, intersecting.toString())) {
+      Assertions.assertEquals(200, response.getStatus());
+    }
     assertCountsUnchanged(before);
   }
 

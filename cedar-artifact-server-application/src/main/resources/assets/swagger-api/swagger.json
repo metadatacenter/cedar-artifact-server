@@ -27,13 +27,13 @@
     },
     "/artifact-validations/value-constraint" : {
       "post" : {
-        "description" : "Validate a standalone value constraint in canonical JSON against the CEDAR model without storing it. YAML transcoding and caller authorization belong to the public resource server; this internal route accepts canonical JSON only. Validation checks structural and model-level validity (meta-schema, semantic rule checks, model reader and JSON/YAML renderability) without persistence, repository lookup or terminology verification. The report is returned with 200 whether or not the value constraint is valid: an invalid artifact is an answer, not a failed request.",
+        "description" : "Validate a standalone value constraint in canonical JSON against the CEDAR model without storing it. YAML transcoding and caller authorization belong to the public resource server; this internal route accepts canonical JSON only. Validation checks structural and model-level validity (meta-schema, semantic rule checks, model reader and JSON/YAML renderability) without persistence, repository lookup or terminology verification. The report is returned with 200 whether or not the value constraint is valid: an invalid artifact is an answer, not a failed request. While the deployment disables composition, a definition stating an intersection, a reference to another value constraint or an exclusion is refused with 403 (compositionDisabled), as its write would be.",
         "operationId" : "validateValueConstraint",
         "requestBody" : {
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                "$ref" : "#/components/schemas/ValueConstraintDocument"
               }
             }
           },
@@ -70,6 +70,16 @@
               }
             },
             "description" : "Unauthorized"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              }
+            },
+            "description" : "The deployment disables composition and the definition states a composite rule (compositionDisabled)"
           },
           "415" : {
             "content" : {
@@ -4203,7 +4213,7 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/SchemaArtifactPage"
+                  "$ref" : "#/components/schemas/ValueConstraintPage"
                 }
               }
             },
@@ -4258,7 +4268,7 @@
         "tags" : [ "Value constraints" ]
       },
       "post" : {
-        "description" : "Create a value constraint as a new draft at version 0.0.1. The body may be JSON or YAML, selected by the Content-Type header. A YAML body must be the full or minimal form. The server mints the identifier, so a JSON body states \"@id\": null and a YAML body states no id. A body stating another version, the published status or a predecessor is refused. The write is refused with 403 unless the deployment enables definition writes, which it does not by default. The body is read with the artifact library's value-constraint reader and stored as the library renders it, once the validator accepts it.",
+        "description" : "Create a value constraint as a new draft at version 0.0.1. The body may be JSON or YAML, selected by the Content-Type header. A YAML body must be the full or minimal form. The server mints the identifier, so a JSON body states \"@id\": null and a YAML body states no id. A body stating another version, the published status or a predecessor is refused. The write is refused with 403 when the deployment disables definition writes (definitionWritesDisabled), or when it disables composition and the body states an intersection, a reference to another value constraint or an exclusion (compositionDisabled); both are enabled by default. The body is read with the artifact library's value-constraint reader and stored as the library renders it, once the validator accepts it.",
         "operationId" : "createValueConstraint",
         "parameters" : [ {
           "description" : "Not supported on writes, and rejected with 400. A write response always renders the full form, and the compact form can not be stored.",
@@ -4272,17 +4282,17 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                "$ref" : "#/components/schemas/ValueConstraintDocument"
               }
             },
             "application/x-yaml" : {
               "schema" : {
-                "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                "$ref" : "#/components/schemas/ValueConstraintDocument"
               }
             },
             "application/yaml" : {
               "schema" : {
-                "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                "$ref" : "#/components/schemas/ValueConstraintDocument"
               }
             }
           },
@@ -4294,17 +4304,17 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                  "$ref" : "#/components/schemas/ValueConstraintDocument"
                 }
               },
               "application/x-yaml" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                  "$ref" : "#/components/schemas/ValueConstraintDocument"
                 }
               },
               "application/yaml" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                  "$ref" : "#/components/schemas/ValueConstraintDocument"
                 }
               }
             },
@@ -4490,17 +4500,17 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                  "$ref" : "#/components/schemas/ValueConstraintDocument"
                 }
               },
               "application/x-yaml" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                  "$ref" : "#/components/schemas/ValueConstraintDocument"
                 }
               },
               "application/yaml" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                  "$ref" : "#/components/schemas/ValueConstraintDocument"
                 }
               }
             },
@@ -4663,7 +4673,7 @@
         "tags" : [ "Value constraints" ]
       },
       "put" : {
-        "description" : "Create a 0.0.1 draft at an unused matching ID without If-Match, or replace a stored draft. The body may be JSON or YAML, selected by the Content-Type header. A YAML body must be the full or minimal form. The replacement is conditional, so the current ETag must be supplied in If-Match. The body restates the stored version, status and predecessor links unchanged, since a replacement changes no lifecycle. A published revision can not be replaced. The write is refused with 403 unless the deployment enables definition writes, which it does not by default. The body is read with the artifact library's value-constraint reader and stored as the library renders it, once the validator accepts it.",
+        "description" : "Create a 0.0.1 draft at an unused matching ID without If-Match, or replace a stored draft. The body may be JSON or YAML, selected by the Content-Type header. A YAML body must be the full or minimal form. The replacement is conditional, so the current ETag must be supplied in If-Match. The body restates the stored version, status and predecessor links unchanged, since a replacement changes no lifecycle. A published revision can not be replaced. The resource server also creates a successor draft here, at the unused identity its caller chose, with its internal successor transition and without If-Match; an identity already in use, or a predecessor that already has a successor, answers 409. The write is refused with 403 when the deployment disables definition writes (definitionWritesDisabled), or when it disables composition and the body states an intersection, a reference to another value constraint or an exclusion (compositionDisabled); both are enabled by default. The body is read with the artifact library's value-constraint reader and stored as the library renders it, once the validator accepts it.",
         "operationId" : "updateValueConstraint",
         "parameters" : [ {
           "description" : "Required when the identifier already exists and the PUT replaces it; omit it when creating an artifact with a new client-supplied identifier. Supplying it for an absent artifact fails with 412 rather than creating one.",
@@ -4700,17 +4710,17 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                "$ref" : "#/components/schemas/ValueConstraintDocument"
               }
             },
             "application/x-yaml" : {
               "schema" : {
-                "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                "$ref" : "#/components/schemas/ValueConstraintDocument"
               }
             },
             "application/yaml" : {
               "schema" : {
-                "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                "$ref" : "#/components/schemas/ValueConstraintDocument"
               }
             }
           },
@@ -4722,17 +4732,17 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                  "$ref" : "#/components/schemas/ValueConstraintDocument"
                 }
               },
               "application/x-yaml" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                  "$ref" : "#/components/schemas/ValueConstraintDocument"
                 }
               },
               "application/yaml" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                  "$ref" : "#/components/schemas/ValueConstraintDocument"
                 }
               }
             },
@@ -4758,17 +4768,17 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                  "$ref" : "#/components/schemas/ValueConstraintDocument"
                 }
               },
               "application/x-yaml" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                  "$ref" : "#/components/schemas/ValueConstraintDocument"
                 }
               },
               "application/yaml" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/SchemaArtifactDocument"
+                  "$ref" : "#/components/schemas/ValueConstraintDocument"
                 }
               }
             },
@@ -4862,6 +4872,26 @@
               }
             },
             "description" : "No value constraint has this identifier"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              },
+              "application/x-yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              },
+              "application/yaml" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CedarError"
+                }
+              }
+            },
+            "description" : "A successor's identity is already in use (nodeAlreadyPresent), its predecessor already has a successor (successorExists), or a revision it references is no longer published; nothing was written"
           },
           "412" : {
             "content" : {
@@ -5055,7 +5085,7 @@
           "errorReasonKey" : {
             "type" : "string",
             "description" : "More specific machine-readable reason for the error.",
-            "enum" : [ "alreadyPublished", "ambiguous-binding", "bindingAmbiguous", "bindingDatatypeMismatch", "bindingDependencyLimit", "bindingDepthExceeded", "bindingDetached", "bindingIdentityMismatch", "bindingSnapshotMismatch", "bindingSourceMissing", "bindingSourceNotPublished", "bindingSourceUnavailable", "bindingVerificationUnavailable", "bindingVersionMismatch", "bindingWritesDisabled", "compactBody", "compactNeedsYaml", "definitionWritesDisabled", "dependency-limit", "dependency-unavailable", "detached-binding", "draftRequired", "emptyBody", "existingContentChanged", "forbidden-definition-key", "incompatible-datatype", "invalid-rule", "invalidCopy", "invalidCopySource", "invalidVersion", "jsonBodyRequired", "lifecycleChangeRefused", "lifecycleLinkChanged", "lifecycleLinkRefused", "lifecycleUnavailable", "malformed-reference", "malformed-snapshot", "malformedJson", "malformedYaml", "missing-datatype", "mixed-inline-and-bound", "model-version-conflict", "modelSupportUnavailable", "newDraftVersionRequired", "noRdfForm", "not-published", "notAFrozenPublication", "predecessorInvalid", "predecessorNotFound", "predecessorNotPublished", "predecessorRequired", "publicationRefused", "publishedStatusRequired", "referenceCheckUnavailable", "referenceOperandCopyUnavailable", "rejected-alias", "roundTripFailed", "snapshot-mismatch", "successorExists", "successorVersionRequired", "trustedServiceRequired", "unexpectedTransition", "unidentifiedBoundSchema", "unknown-key", "unpinnedTerminology", "unreadableYaml", "unresolved-reference", "unsupported-datatype", "unsupported-field-type", "unsupported-operator", "valueConstraintBinding", "version-mismatch", "versionBelowDraft", "versionNotAbovePredecessor", "wrong-reference-kind", "yamlConversionUnsupported", "nonEmptyFolder", "nonEmptyCategory", "userHomeFolder", "systemFolder", "templateReferencedInInstances", "validationError", "continuationExpired", null ],
+            "enum" : [ "alreadyPublished", "ambiguous-binding", "bindingAmbiguous", "bindingDatatypeMismatch", "bindingDependencyLimit", "bindingDepthExceeded", "bindingDetached", "bindingIdentityMismatch", "bindingSnapshotMismatch", "bindingSourceMissing", "bindingSourceNotPublished", "bindingSourceUnavailable", "bindingVerificationUnavailable", "bindingVersionMismatch", "bindingWritesDisabled", "compactBody", "compactNeedsYaml", "compositionDisabled", "definitionWritesDisabled", "dependency-limit", "dependency-unavailable", "detached-binding", "draftRequired", "emptyBody", "existingContentChanged", "forbidden-definition-key", "incompatible-datatype", "invalid-rule", "invalidCopy", "invalidCopySource", "invalidVersion", "jsonBodyRequired", "lifecycleChangeRefused", "lifecycleLinkChanged", "lifecycleLinkRefused", "lifecycleUnavailable", "malformed-reference", "malformed-snapshot", "malformedJson", "malformedYaml", "missing-datatype", "mixed-inline-and-bound", "model-version-conflict", "modelSupportUnavailable", "newDraftVersionRequired", "noRdfForm", "not-published", "notAFrozenPublication", "predecessorInvalid", "predecessorNotFound", "predecessorNotPublished", "predecessorRequired", "publicationRefused", "publishedStatusRequired", "referenceCheckUnavailable", "referenceOperandCopyUnavailable", "rejected-alias", "roundTripFailed", "snapshot-mismatch", "successorExists", "successorVersionRequired", "trustedServiceRequired", "unexpectedTransition", "unidentifiedBoundSchema", "unknown-key", "unpinnedTerminology", "unreadableYaml", "unresolved-reference", "unsupported-datatype", "unsupported-field-type", "unsupported-operator", "valueConstraintBinding", "version-mismatch", "versionBelowDraft", "versionNotAbovePredecessor", "wrong-reference-kind", "yamlConversionUnsupported", "nonEmptyFolder", "nonEmptyCategory", "userHomeFolder", "systemFolder", "templateReferencedInInstances", "validationError", "continuationExpired", null ],
             "nullable" : true
           },
           "errorType" : {
@@ -5469,6 +5499,149 @@
         }, {
           "$ref" : "#/components/schemas/InstanceWithSchema"
         } ]
+      },
+      "ValueConstraintDocument" : {
+        "type" : "object",
+        "additionalProperties" : true,
+        "description" : "A standalone value constraint. Beyond the common artifact keys it carries the model's versioning keys and its rules under `_valueConstraints`. It has none of a field's JSON Schema keys. The rules under `_valueConstraints` depend on the datatype.",
+        "properties" : {
+          "@context" : {
+            "type" : "object",
+            "additionalProperties" : true,
+            "description" : "JSON-LD context for the keys the artifact uses."
+          },
+          "@id" : {
+            "type" : "string",
+            "format" : "uri",
+            "description" : "The artifact's IRI. The server mints it on a POST, so a body sent to POST carries none; a body sent to PUT carries the IRI of the path."
+          },
+          "@type" : {
+            "type" : "string",
+            "format" : "uri",
+            "description" : "IRI of the artifact kind.",
+            "enum" : [ "https://schema.metadatacenter.org/core/ValueConstraint" ]
+          },
+          "_annotations" : {
+            "type" : "object",
+            "additionalProperties" : true,
+            "description" : "Annotations, keyed by property IRI, each a literal under `@value` or an IRI under `@id`.",
+            "nullable" : true
+          },
+          "_valueConstraints" : {
+            "type" : "object",
+            "additionalProperties" : true,
+            "description" : "The rules: the datatype under `datatype` and the rule keys that datatype admits, such as a string's length and pattern, a number's range, or a coded constraint's ontologies, classes, branches, value sets, intersections, references and exclusions."
+          },
+          "bibo:status" : {
+            "type" : "string",
+            "description" : "Publication status. A published revision can no longer be changed.",
+            "enum" : [ "bibo:draft", "bibo:published" ]
+          },
+          "oslc:modifiedBy" : {
+            "type" : "string",
+            "format" : "uri",
+            "description" : "IRI of the user who last changed it."
+          },
+          "pav:createdBy" : {
+            "type" : "string",
+            "format" : "uri",
+            "description" : "IRI of the user who created it."
+          },
+          "pav:createdOn" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When the artifact was created."
+          },
+          "pav:derivedFrom" : {
+            "type" : "string",
+            "format" : "uri",
+            "description" : "IRI of the value constraint this one was copied from, when there is one.",
+            "nullable" : true
+          },
+          "pav:lastUpdatedOn" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When the artifact was last changed."
+          },
+          "pav:previousVersion" : {
+            "type" : "string",
+            "format" : "uri",
+            "description" : "IRI of the published revision this draft succeeds, when there is one.",
+            "nullable" : true
+          },
+          "pav:version" : {
+            "type" : "string",
+            "description" : "The value constraint's own version. A new draft is 0.0.1."
+          },
+          "schema:description" : {
+            "type" : "string",
+            "description" : "Description shown with the name."
+          },
+          "schema:identifier" : {
+            "type" : "string",
+            "description" : "Caller-assigned identifier.",
+            "nullable" : true
+          },
+          "schema:name" : {
+            "type" : "string",
+            "description" : "Display name."
+          },
+          "schema:schemaVersion" : {
+            "type" : "string",
+            "description" : "Version of the CEDAR model the value constraint conforms to."
+          },
+          "skos:altLabel" : {
+            "type" : "array",
+            "description" : "Alternate labels, when any are stated.",
+            "items" : {
+              "type" : "string",
+              "description" : "Alternate labels, when any are stated.",
+              "nullable" : true
+            },
+            "nullable" : true
+          },
+          "skos:prefLabel" : {
+            "type" : "string",
+            "description" : "Preferred label, when one is stated.",
+            "nullable" : true
+          }
+        }
+      },
+      "ValueConstraintPage" : {
+        "type" : "object",
+        "properties" : {
+          "artifacts" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ValueConstraintDocument"
+            }
+          },
+          "countCapped" : {
+            "type" : "boolean",
+            "description" : "Present and true when counting stopped at a ceiling, so totalCount is a lower bound and no last link is given"
+          },
+          "currentOffset" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The offset of the first item on this page"
+          },
+          "paging" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string",
+              "description" : "Links to the first, previous, next and last pages, keyed by relation. A relation with no page is absent"
+            },
+            "description" : "Links to the first, previous, next and last pages, keyed by relation. A relation with no page is absent"
+          },
+          "request" : {
+            "$ref" : "#/components/schemas/PageRequest"
+          },
+          "totalCount" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "How many items match. A lower bound when countCapped is true"
+          }
+        }
       },
       "WarningItem" : {
         "type" : "object",

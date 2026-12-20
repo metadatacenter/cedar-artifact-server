@@ -64,7 +64,8 @@ import org.metadatacenter.server.security.model.auth.CedarPermission;
 import org.metadatacenter.server.service.FieldNameInEx;
 import org.metadatacenter.server.service.ValueConstraintService;
 import org.metadatacenter.util.artifact.ArtifactYamlTranscoder;
-import org.metadatacenter.util.artifact.SchemaArtifactDocument;
+import org.metadatacenter.util.artifact.ValueConstraintComposition;
+import org.metadatacenter.util.artifact.ValueConstraintDocument;
 import org.metadatacenter.util.http.CedarError;
 import org.metadatacenter.util.http.CedarResponse;
 import org.metadatacenter.util.http.CedarUrlUtil;
@@ -102,8 +103,9 @@ import static org.metadatacenter.rest.assertion.GenericAssertions.ValidUrl;
  * and version and never a draft, a sibling or the latest. Every read carries the representation's ETag and
  * answers 304 when If-None-Match names it.
  *
- * <p>A draft can be created with POST or PUT and replaced with PUT when the deployment enables definition writes, which
- * it does not by default. A write reads the body with the artifact library's value-constraint reader and stores
+ * <p>A draft can be created with POST or PUT and replaced with PUT while the deployment enables definition writes, which
+ * it does by default. A definition stating a composite rule is written only while the deployment also enables
+ * composition, which it does by default. A write reads the body with the artifact library's value-constraint reader and stores
  * the library's rendering of that model, and only once the validator accepts the rendering and it reads back to
  * itself from JSON and from YAML. A create is always a new draft at {@code 0.0.1}. A replacement restates the
  * stored version, status and predecessor links, and a published revision can not be replaced.
@@ -112,9 +114,10 @@ import static org.metadatacenter.rest.assertion.GenericAssertions.ValidUrl;
  * {@link ValueConstraintWriteGate} admits. Publication is a conditional PUT on a draft. Its body must be the draft
  * with the published status, a valid version and new terminology pins, and nothing else changed; the artifact
  * library's {@link StrictValueConstraintFreezer} decides that before the server stamps provenance. A successor is a
- * POST of a new draft whose {@code pav:previousVersion} names the exact identifier of a published revision with a
- * lower version that has no successor yet. The server mints the successor's identity. A published revision is never
- * replaced, restored or returned to draft.
+ * new draft whose {@code pav:previousVersion} names the exact identifier of a published revision with a lower version
+ * that has no successor yet. A POST has the server mint the successor's identity. A PUT without If-Match creates it at
+ * the unused identity of the path, which the caller chose so that it can read the identity back when an answer is
+ * lost. A published revision is never replaced, restored or returned to draft.
  *
  * <p>Deletion requires a fenced reference check. Direct changes of predecessor links are refused. Every route needs the
  * internal service key, which the service filter checks first, and the caller's value-constraint permission, which
@@ -186,9 +189,11 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
   private static final String YAML = HttpConstants.CONTENT_TYPE_APPLICATION_YAML;
   private static final String YAML_ALIAS = "application/yaml";
 
-  private static final String WRITE_DOCS = " The write is refused with 403 unless the deployment enables definition "
-      + "writes, which it does not by default. The body is read with the artifact library's value-constraint reader "
-      + "and stored as the library renders it, once the validator accepts it.";
+  private static final String WRITE_DOCS = " The write is refused with 403 when the deployment disables definition "
+      + "writes (definitionWritesDisabled), or when it disables composition and the body states an intersection, a "
+      + "reference to another value constraint or an exclusion (compositionDisabled); both are enabled by default. "
+      + "The body is read with the artifact library's value-constraint reader and stored as the library renders it, "
+      + "once the validator accepts it.";
 
   private final ValueConstraintService<String, JsonNode> valueConstraintService;
 
@@ -227,9 +232,9 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
       @ApiResponse(responseCode = "200", description = "The stored value constraint",
           content = {
               @Content(mediaType = MediaType.APPLICATION_JSON,
-                  schema = @Schema(implementation = SchemaArtifactDocument.class)),
-              @Content(mediaType = YAML, schema = @Schema(implementation = SchemaArtifactDocument.class)),
-              @Content(mediaType = YAML_ALIAS, schema = @Schema(implementation = SchemaArtifactDocument.class))
+                  schema = @Schema(implementation = ValueConstraintDocument.class)),
+              @Content(mediaType = YAML, schema = @Schema(implementation = ValueConstraintDocument.class)),
+              @Content(mediaType = YAML_ALIAS, schema = @Schema(implementation = ValueConstraintDocument.class))
           },
           headers = {
               @Header(name = "ETag", description = ArtifactApiDocs.ETAG, schema = @Schema(type = "string")),
@@ -397,7 +402,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
   @ApiResponses({
       @ApiResponse(responseCode = "200", description = "A page of value constraints",
           content = @Content(mediaType = MediaType.APPLICATION_JSON,
-              schema = @Schema(implementation = ArtifactPage.OfSchemaArtifacts.class))),
+              schema = @Schema(implementation = ArtifactPage.OfValueConstraints.class))),
       @ApiResponse(responseCode = "400", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "The limit or offset is out of range, a field name can not be selected, or field_names is combined with summary=true"),
       @ApiResponse(responseCode = "401", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Unauthorized"),
       @ApiResponse(responseCode = "403", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Forbidden"),
@@ -429,17 +434,17 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
   @RequestBody(required = true, description = "The value constraint to store.",
       content = {
           @Content(mediaType = MediaType.APPLICATION_JSON,
-              schema = @Schema(implementation = SchemaArtifactDocument.class)),
-          @Content(mediaType = YAML, schema = @Schema(implementation = SchemaArtifactDocument.class)),
-          @Content(mediaType = YAML_ALIAS, schema = @Schema(implementation = SchemaArtifactDocument.class))
+              schema = @Schema(implementation = ValueConstraintDocument.class)),
+          @Content(mediaType = YAML, schema = @Schema(implementation = ValueConstraintDocument.class)),
+          @Content(mediaType = YAML_ALIAS, schema = @Schema(implementation = ValueConstraintDocument.class))
       })
   @ApiResponses({
       @ApiResponse(responseCode = "201", description = "The stored value constraint",
           content = {
               @Content(mediaType = MediaType.APPLICATION_JSON,
-                  schema = @Schema(implementation = SchemaArtifactDocument.class)),
-              @Content(mediaType = YAML, schema = @Schema(implementation = SchemaArtifactDocument.class)),
-              @Content(mediaType = YAML_ALIAS, schema = @Schema(implementation = SchemaArtifactDocument.class))
+                  schema = @Schema(implementation = ValueConstraintDocument.class)),
+              @Content(mediaType = YAML, schema = @Schema(implementation = ValueConstraintDocument.class)),
+              @Content(mediaType = YAML_ALIAS, schema = @Schema(implementation = ValueConstraintDocument.class))
           },
           headers = {
               @Header(name = "Location", description = "URL of the created artifact.",
@@ -473,7 +478,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
     }
     rejectCompactOnWriteOperations(compactParam);
     if (transition.transition() == ValueConstraintWriteGate.Transition.SUCCESSOR) {
-      return createSuccessor(c, requestBody);
+      return createSuccessor(c, requestBody, null);
     }
 
     return createInitialDraft(c, requestBody, transition.transition() == ValueConstraintWriteGate.Transition.COPY, null);
@@ -567,21 +572,23 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
       description = "Create a 0.0.1 draft at an unused matching ID without If-Match, or replace a stored draft. " + ArtifactApiDocs.BODY_FORMAT + " The replacement "
           + "is conditional, so the current ETag must be supplied in If-Match. The body restates the stored version, "
           + "status and predecessor links unchanged, since a replacement changes no lifecycle. A published revision "
-          + "can not be replaced." + WRITE_DOCS)
+          + "can not be replaced. The resource server also creates a successor draft here, at the unused identity "
+          + "its caller chose, with its internal successor transition and without If-Match; an identity already in "
+          + "use, or a predecessor that already has a successor, answers 409." + WRITE_DOCS)
   @RequestBody(required = true, description = "The value constraint to store at that identifier.",
       content = {
           @Content(mediaType = MediaType.APPLICATION_JSON,
-              schema = @Schema(implementation = SchemaArtifactDocument.class)),
-          @Content(mediaType = YAML, schema = @Schema(implementation = SchemaArtifactDocument.class)),
-          @Content(mediaType = YAML_ALIAS, schema = @Schema(implementation = SchemaArtifactDocument.class))
+              schema = @Schema(implementation = ValueConstraintDocument.class)),
+          @Content(mediaType = YAML, schema = @Schema(implementation = ValueConstraintDocument.class)),
+          @Content(mediaType = YAML_ALIAS, schema = @Schema(implementation = ValueConstraintDocument.class))
       })
   @ApiResponses({
       @ApiResponse(responseCode = "200", description = "The replaced value constraint",
           content = {
               @Content(mediaType = MediaType.APPLICATION_JSON,
-                  schema = @Schema(implementation = SchemaArtifactDocument.class)),
-              @Content(mediaType = YAML, schema = @Schema(implementation = SchemaArtifactDocument.class)),
-              @Content(mediaType = YAML_ALIAS, schema = @Schema(implementation = SchemaArtifactDocument.class))
+                  schema = @Schema(implementation = ValueConstraintDocument.class)),
+              @Content(mediaType = YAML, schema = @Schema(implementation = ValueConstraintDocument.class)),
+              @Content(mediaType = YAML_ALIAS, schema = @Schema(implementation = ValueConstraintDocument.class))
           },
           headers = {
               @Header(name = "ETag", description = ArtifactApiDocs.ETAG, schema = @Schema(type = "string")),
@@ -589,7 +596,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
                   schema = @Schema(type = "string"))
           }),
       @ApiResponse(responseCode = "201", description = "Created initial draft",
-          content = @Content(schema = @Schema(implementation = SchemaArtifactDocument.class)),
+          content = @Content(schema = @Schema(implementation = ValueConstraintDocument.class)),
           headers = @Header(name = "ETag", description = ArtifactApiDocs.ETAG, schema = @Schema(type = "string"))),
       @ApiResponse(responseCode = "400", content = @Content(schema = @Schema(implementation = CedarError.class)),
           description = "The body is empty or malformed, names another identifier or changes the lifecycle, the "
@@ -597,6 +604,9 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
       @ApiResponse(responseCode = "401", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Unauthorized"),
       @ApiResponse(responseCode = "403", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Forbidden or definition writes disabled"),
       @ApiResponse(responseCode = "404", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "No value constraint has this identifier"),
+      @ApiResponse(responseCode = "409", content = @Content(schema = @Schema(implementation = CedarError.class)),
+          description = "A successor's identity is already in use (nodeAlreadyPresent), its predecessor already has a "
+              + "successor (successorExists), or a revision it references is no longer published; nothing was written"),
       @ApiResponse(responseCode = "412", content = @Content(schema = @Schema(implementation = CedarError.class)), description = ArtifactApiDocs.PRECONDITION_FAILED),
       @ApiResponse(responseCode = "415", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Unsupported media type"),
       @ApiResponse(responseCode = "428", content = @Content(schema = @Schema(implementation = CedarError.class)), description = ArtifactApiDocs.PRECONDITION_REQUIRED),
@@ -633,6 +643,26 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
       }
       // Always insert, never update. A race for this identity is refused by the unique index.
       return createInitialDraft(c, requestBody, true, id);
+    }
+    if (transition.transition() == ValueConstraintWriteGate.Transition.SUCCESSOR) {
+      c.must(c.user()).have(CedarPermission.VALUE_CONSTRAINT_CREATE);
+      Response refusal = refuseWhenWritesDisabled(CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED);
+      if (refusal != null) {
+        return refusal;
+      }
+      rejectCompactOnWriteOperations(compactParam);
+      if (verbatimParam.orElse(false)) {
+        return verbatimRefusal(id);
+      }
+      // A successor at a chosen identity asserts that nothing is stored there yet, so it names no revision.
+      if (c.getIfMatchHeader() != null && !c.getIfMatchHeader().isBlank()) {
+        return movedOnResponse(id, null);
+      }
+      if (!isMintableIdentity(id)) {
+        return CedarResponse.badRequest().errorKey(CedarErrorKey.INVALID_INPUT).message("Invalid identifier").build();
+      }
+      // Always insert, never update. A race for this identity is refused by the unique index.
+      return createSuccessor(c, requestBody, id);
     }
     if (!transition.ordinary()) {
       c.must(c.user()).have(CedarPermission.VALUE_CONSTRAINT_UPDATE);
@@ -995,14 +1025,20 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
   }
 
   /**
-   * Creates a successor draft. The request is a trusted transition whose JSON body states no identifier, the draft
-   * status or none, a version, and a {@code pav:previousVersion} naming the exact identifier of a published
-   * revision. The version must be above the predecessor's, and the predecessor must have no successor yet. The
-   * server mints a fresh identity, so the successor never shares one with its predecessor.
+   * Creates a successor draft. The request is a trusted transition whose JSON body states the draft status or none, a
+   * version, and a {@code pav:previousVersion} naming the exact identifier of a published revision. The version must
+   * be above the predecessor's, and the predecessor must have no successor yet.
+   *
+   * <p>Without {@code requestedId}, the body states no identifier and the server mints a fresh one. With it, the body
+   * states that identifier, and the successor is created there only if nothing is stored there yet: an occupied
+   * identity answers 409 before anything else is checked, so a caller repeating a request whose answer was lost
+   * learns that the identity is taken and reads it. Either way the successor never shares an identity with its
+   * predecessor, and the unique predecessor index lets only one of two concurrent successors be stored.
    */
-  private Response createSuccessor(CedarRequestContext c, String requestBody) throws CedarException {
+  private Response createSuccessor(CedarRequestContext c, String requestBody, @Nullable String requestedId)
+      throws CedarException {
     CedarErrorKey errorKey = CedarErrorKey.VALUE_CONSTRAINT_NOT_CREATED;
-    Response refusal = refuseNonJsonTransitionBody(errorKey, null);
+    Response refusal = refuseNonJsonTransitionBody(errorKey, requestedId);
     if (refusal != null) {
       return refusal;
     }
@@ -1010,9 +1046,17 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
     try {
       document = parseBody(requestBody);
     } catch (ValueConstraintCodec.InvalidValueConstraintException e) {
-      return invalidDocument(errorKey, null, e);
+      return invalidDocument(errorKey, requestedId, e);
     }
-    enforceMandatoryNullOrMissingId(document, CedarResourceType.VALUE_CONSTRAINT, errorKey);
+    if (requestedId == null) {
+      enforceMandatoryNullOrMissingId(document, CedarResourceType.VALUE_CONSTRAINT, errorKey);
+    } else {
+      enforceMandatoryFieldsInPut(requestedId, document, CedarResourceType.VALUE_CONSTRAINT, errorKey);
+      refusal = occupiedIdentityRefusal(requestedId);
+      if (refusal != null) {
+        return refusal;
+      }
+    }
 
     JsonNode status = document.get(BIBO_STATUS);
     if (isAbsent(status)) {
@@ -1041,16 +1085,16 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
           "A successor names the exact identifier of its published predecessor in " + PAV_PREVIOUS_VERSION);
     }
     String previousId = previous.textValue();
-    refusal = refusePredecessor(errorKey, null, previousId, version.textValue(), null);
+    refusal = refusePredecessor(errorKey, requestedId, previousId, version.textValue(), null);
     if (refusal != null) {
       return refusal;
     }
 
     ProvenanceInfo pi = provenanceUtil.build(c.requireCedarUser());
     provenanceUtil.addProvenanceInfo(document, pi);
-    String id = linkedDataUtil.buildNewLinkedDataId(CedarResourceType.VALUE_CONSTRAINT);
+    String id = requestedId != null ? requestedId : linkedDataUtil.buildNewLinkedDataId(CedarResourceType.VALUE_CONSTRAINT);
     if (id.equals(previousId)) {
-      throw new IllegalStateException("A minted value-constraint identifier repeated an existing one");
+      throw new IllegalStateException("A successor's identity repeated its predecessor's");
     }
     document.put(LinkedData.ID, id);
 
@@ -1076,7 +1120,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
     } catch (ArtifactServerResourceNotFoundException e) {
       return movedOnResponse(id, null);
     } catch (ArtifactRevisionConflictException e) {
-      return movedOnResponse(id, null);
+      return requestedId == null ? movedOnResponse(id, null) : successorConflict(errorKey, id, previousId);
     } catch (IllegalArgumentException e) {
       return storeRefusal(errorKey, id, e);
     } catch (IOException e) {
@@ -1088,13 +1132,65 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
     }
     JsonNode stored = created.content();
     MongoUtils.removeIdField(stored);
-    URI location = CedarUrlUtil.getIdURI(uriInfo,
-        linkedDataUtil.resourcePathId(CedarResourceType.VALUE_CONSTRAINT, id));
+    URI location = requestedId == null ? CedarUrlUtil.getIdURI(uriInfo,
+        linkedDataUtil.resourcePathId(CedarResourceType.VALUE_CONSTRAINT, id)) : uriInfo.getAbsolutePath();
     return negotiateWriteResponse(CedarResponse.created(location)
         .header(HttpHeaders.ETAG, etag(created.revision()))
         .header(CustomHttpConstants.HEADER_CEDAR_VALIDATION_STATUS, CedarValidationReport.IS_VALID)
         .entity(stored)
         .build());
+  }
+
+  /**
+   * The refusal of a create at an identity something is already stored at, or null when it is free. It is the same
+   * answer the resource server gives before it forwards a create, so a retry reads the same outcome from either.
+   */
+  private @Nullable Response occupiedIdentityRefusal(String id) throws CedarException {
+    try {
+      if (valueConstraintService.findValueConstraintWithRevision(id) == null) {
+        return null;
+      }
+    } catch (IOException e) {
+      throw new CedarProcessingException(e);
+    }
+    return CedarResponse.conflict()
+        .id(id)
+        .errorKey(CedarErrorKey.NODE_ALREADY_PRESENT)
+        .message("The identifier already names an artifact; nothing was written")
+        .parameter("@id", id)
+        .build();
+  }
+
+  /**
+   * Why the store refused a successor at a chosen identity after every check before it passed: a concurrent create
+   * took the identity, or a concurrent successor took the predecessor, or the revision moved on in another way.
+   */
+  private Response successorConflict(CedarErrorKey errorKey, String id, String previousId) throws CedarException {
+    Response occupied = occupiedIdentityRefusal(id);
+    if (occupied != null) {
+      return occupied;
+    }
+    try {
+      if (valueConstraintService.hasSuccessor(previousId)) {
+        return CedarResponse.conflict()
+            .id(id)
+            .errorKey(errorKey)
+            .errorReasonKey(CedarErrorReasonKey.SUCCESSOR_EXISTS)
+            .parameter("path", "/" + PAV_PREVIOUS_VERSION)
+            .message("The value constraint " + previousId + " already has a successor")
+            .build();
+      }
+    } catch (IOException e) {
+      throw new CedarProcessingException(e);
+    }
+    return movedOnResponse(id, null);
+  }
+
+  /** Whether an identity is one this deployment mints for value constraints. */
+  private boolean isMintableIdentity(String id) {
+    String collection = linkedDataUtil.getLinkedDataId(CedarResourceType.VALUE_CONSTRAINT, "");
+    return id.startsWith(collection)
+        && id.substring(collection.length()).matches("(?i)[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}");
   }
 
   /** What the write asks for, from every value of the transition parameter and the service filter's verdict. */
@@ -1411,6 +1507,11 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
 
   // ---------------------------------------------------------------------------------------------- write steps
 
+  /** Whether the deployment accepts composite rules; a configuration without the block keeps the default. */
+  private boolean compositionEnabled() {
+    return cedarConfig.getValueConstraintFeatures() == null || cedarConfig.getValueConstraintFeatures().isComposition();
+  }
+
   /** 403 when the deployment has not enabled definition writes. Called only after authorization. */
   private @Nullable Response refuseWhenWritesDisabled(CedarErrorKey errorKey) {
     ValueConstraintWriteGate.Refusal refusal = ValueConstraintWriteGate.refusal(cedarConfig.getValueConstraintFeatures());
@@ -1522,6 +1623,10 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
    */
   private ObjectNode prepare(ObjectNode document, CedarErrorKey errorKey, String id)
       throws CedarException, Refused {
+    Response compositionRefusal = ValueConstraintComposition.refusal(compositionEnabled(), document, errorKey);
+    if (compositionRefusal != null) {
+      throw new Refused(compositionRefusal);
+    }
     ValueConstraintArtifact model;
     try {
       model = ValueConstraintCodec.read(document);

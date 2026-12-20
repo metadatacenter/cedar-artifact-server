@@ -24,20 +24,23 @@ public class ValueConstraintTransitionGateTest {
 
   @Test
   public void eachTransitionNeedsItsOwnMethod() {
+    // A copy and a successor are minted by POST or created at a chosen identity by PUT.
     for (String method : List.of("POST", "PUT")) {
       Assertions.assertEquals(new TransitionRequest(Transition.COPY, null),
           ValueConstraintWriteGate.transition(method, List.of("copy"), true));
       Assertions.assertEquals(Refusal.TRUSTED_SERVICE_REQUIRED,
           ValueConstraintWriteGate.transition(method, List.of("copy"), false).refusal());
+      Assertions.assertEquals(new TransitionRequest(Transition.SUCCESSOR, null),
+          ValueConstraintWriteGate.transition(method, List.of("successor"), true));
+      Assertions.assertEquals(Refusal.TRUSTED_SERVICE_REQUIRED,
+          ValueConstraintWriteGate.transition(method, List.of("successor"), false).refusal());
     }
     Assertions.assertEquals(new TransitionRequest(Transition.PUBLISH, null),
         ValueConstraintWriteGate.transition("PUT", List.of("publish"), true));
-    Assertions.assertEquals(new TransitionRequest(Transition.SUCCESSOR, null),
-        ValueConstraintWriteGate.transition("POST", List.of("successor"), true));
     Assertions.assertEquals(Refusal.UNEXPECTED_TRANSITION,
         ValueConstraintWriteGate.transition("POST", List.of("publish"), true).refusal());
     Assertions.assertEquals(Refusal.UNEXPECTED_TRANSITION,
-        ValueConstraintWriteGate.transition("PUT", List.of("successor"), true).refusal());
+        ValueConstraintWriteGate.transition("DELETE", List.of("successor"), true).refusal());
     Assertions.assertEquals(Refusal.UNEXPECTED_TRANSITION,
         ValueConstraintWriteGate.transition("DELETE", List.of("publish"), true).refusal());
   }
