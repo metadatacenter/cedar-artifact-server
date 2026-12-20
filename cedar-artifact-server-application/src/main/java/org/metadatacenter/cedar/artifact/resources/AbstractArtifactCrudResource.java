@@ -783,7 +783,11 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
       if (!ModelUtil.hasUsableChildId(child)) {
         unusable.add(path);
       }
-      collectUnusableChildIds(child, path, unusable);
+      // Only an element holds children. A field's 'properties' describe its value, including the object
+      // schema an IRI-valued field declares for its term-provenance 'version', which carries no '@id'.
+      if (ModelUtil.childResourceType(child) == CedarResourceType.ELEMENT) {
+        collectUnusableChildIds(child, path, unusable);
+      }
     });
   }
 
