@@ -1,0 +1,8 @@
+type: value-constraint
+name: Percentage to one decimal place
+description: Percentage from zero through one hundred.
+datatype: xsd:decimal
+unit: "%"
+minValue: 0
+maxValue: 100
+decimalPlaces: 1

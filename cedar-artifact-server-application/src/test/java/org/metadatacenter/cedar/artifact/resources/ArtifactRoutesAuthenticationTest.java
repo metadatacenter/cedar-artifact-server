@@ -70,7 +70,10 @@ class ArtifactRoutesAuthenticationTest extends BaseServerTest {
     boolean hasBody = List.of("POST", "PUT", "PATCH").contains(endpoint.verb);
     // Jersey binds this List<String> before entering the endpoint; an object would answer 400
     // without reaching the user check. This is a valid-input override, not an auth exemption.
-    String body = endpoint.key().equals("POST /templates/deletion-references") ? "[]" : "{}";
+    String body = switch (endpoint.key()) {
+      case "POST /templates/deletion-references", "POST /value-constraints/deletion-references" -> "[]";
+      default -> "{}";
+    };
     request.method(endpoint.verb, hasBody ? HttpRequest.BodyPublishers.ofString(body)
         : HttpRequest.BodyPublishers.noBody());
     return TestHttpClient.send(request.build()).statusCode();
@@ -99,5 +102,32 @@ class ArtifactRoutesAuthenticationTest extends BaseServerTest {
         new Credentials("normal user", key, authHeaderValue)).GET().build()).statusCode());
     var admin = new Credentials("administrator", key, TestAuthUtil.getAdminUserAuthHeader(config));
     assertEquals(200, TestHttpClient.send(request(path, admin).GET().build()).statusCode());
+  }
+
+  @Test
+  void forwardedHttpsOriginIsPreservedOnIndexAndPagingLinks() throws Exception {
+    var config = TestUtil.getCedarConfig();
+    String key = config.getArtifactService().requireApiKey();
+    var indexReq = HttpRequest.newBuilder()
+        .uri(URI.create("http://127.0.0.1:" + getPortNumber() + "/"))
+        .header("X-Forwarded-Proto", "https")
+        .header("X-Forwarded-Host", "artifact.example.org")
+        .header("X-Forwarded-Port", "443")
+        .GET()
+        .build();
+    var indexRes = TestHttpClient.send(indexReq);
+    assertEquals(200, indexRes.statusCode(), indexRes.body());
+    assertTrue(indexRes.body().contains("https://artifact.example.org/"), indexRes.body());
+    assertFalse(indexRes.body().contains("http://artifact.example.org/"), indexRes.body());
+
+    var pageReq = request("/templates?limit=1", new Credentials("normal user", key, authHeaderValue))
+        .header("X-Forwarded-Proto", "https")
+        .header("X-Forwarded-Host", "artifact.example.org")
+        .header("X-Forwarded-Port", "443")
+        .GET()
+        .build();
+    var pageRes = TestHttpClient.send(pageReq);
+    assertEquals(200, pageRes.statusCode(), pageRes.body());
+    assertFalse(pageRes.body().contains("http://artifact.example.org/"), pageRes.body());
   }
 }

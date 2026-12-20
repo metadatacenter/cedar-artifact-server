@@ -1,5 +1,6 @@
 package org.metadatacenter.cedar.artifact.resources;
 
+import org.metadatacenter.util.http.ValueConstraintQuery;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.mongodb.MongoException;
 import org.metadatacenter.config.CedarConfig;
@@ -16,6 +17,8 @@ import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.request.OutputFormatType;
 import org.metadatacenter.model.CreateOrUpdate;
 import org.metadatacenter.model.validation.report.CedarValidationReport;
+import org.metadatacenter.model.validation.ValueConstraintBindingValidator;
+import org.metadatacenter.server.service.ValueConstraintService;
 import org.metadatacenter.model.validation.report.ValidationReport;
 import org.metadatacenter.rest.assertion.noun.CedarRequestBody;
 import org.metadatacenter.rest.context.CedarRequestContext;
@@ -150,6 +153,141 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
     return negotiateArtifactResponse(response, resourceType);
   }
 
+  private @Nullable ValueConstraintService<String, JsonNode> bindingSources;
+
+  /** Injected only into the three schema resources at server startup. */
+  public final void setBindingSources(ValueConstraintService<String, JsonNode> sources) {
+    if (bindingSources != null) throw new IllegalStateException("Binding sources already configured");
+    bindingSources = Objects.requireNonNull(sources);
+  }
+
+  // Runs after normalization for POST, PUT-create, replacement and verbatim writes. Compare even
+  // a body with no remaining reference: otherwise a stale client can silently detach the last one.
+  private @Nullable Response refuseUnverifiedBinding(JsonNode artifact, @Nullable JsonNode prior) throws IOException {
+    if (artifactType == CedarResourceType.INSTANCE) return null;
+    if (uriInfo != null && uriInfo.getQueryParameters() != null) {
+      var query = uriInfo.getQueryParameters();
+      if (query.containsKey(ValueConstraintQuery.OLD_RESOLVE) || query.containsKey(ValueConstraintQuery.OLD_TRANSITION)
+          || query.containsKey(ValueConstraintQuery.TRANSITION)
+          || (query.containsKey(ValueConstraintQuery.RESOLVE)
+              && !List.of("true").equals(query.get(ValueConstraintQuery.RESOLVE)))
+          || (query.containsKey(ValueConstraintQuery.DETACH)
+              && !List.of("true").equals(query.get(ValueConstraintQuery.DETACH)))
+          || (query.containsKey(ValueConstraintQuery.RESTORE)
+              && !List.of("true").equals(query.get(ValueConstraintQuery.RESTORE)))) {
+        return bindingFailure("unexpectedTransition", "");
+      }
+    }
+    boolean verifiedInternal = request != null
+        && Boolean.TRUE.equals(request.getAttribute(org.metadatacenter.cedar.util.dw.ratelimit.UserRateLimits.VERIFIED_INTERNAL_SERVICE));
+    boolean restore = verifiedInternal && uriInfo != null
+        && List.of("true").equals(uriInfo.getQueryParameters().get(ValueConstraintQuery.RESTORE));
+    // Internal rollback restores a previously persisted pre-image after a failed graph write.
+    if (restore) return null;
+    boolean bound = containsBinding(artifact);
+    if (!bound && (prior == null || !containsBinding(prior))) return null;
+    if (!cedarConfig.getValueConstraintFeatures().isBindingWrites()) {
+      return CedarResponse.status(CedarResponseStatus.FORBIDDEN).errorKey(CedarErrorKey.INVALID_DATA)
+          .errorReasonKey(CedarErrorReasonKey.BINDING_WRITES_DISABLED)
+          .message("Value constraint binding writes are disabled on this deployment").build();
+    }
+    boolean detach = verifiedInternal && uriInfo != null
+        && List.of("true").equals(uriInfo.getQueryParameters().get(ValueConstraintQuery.DETACH));
+    var findings = ValueConstraintBindingValidator.verifyRetainedBindingsInSchema(prior, artifact, "");
+    if (detach) {
+      findings = findings.stream().filter(f -> !"bindingDetached".equals(f.code())).toList();
+    }
+    if (!findings.isEmpty()) return bindingFailure(findings.get(0).code(), findings.get(0).path());
+    // The artifact service filter requires the service key. Only the destination-authorized
+    // resource service write routes opt in. Never consume a flag from the submitted document.
+    boolean resolve = verifiedInternal && uriInfo != null
+        && List.of("true").equals(uriInfo.getQueryParameters().get(ValueConstraintQuery.RESOLVE));
+    try {
+      return verifySources(artifact, prior, "", resolve, new java.util.HashMap<>(), publishedDefinitions(), 0);
+    } catch (java.io.UncheckedIOException e) {
+      throw e.getCause();
+    }
+  }
+
+  /**
+   * The published revisions a composed snapshot references, read from the store by exact identity and version.
+   * Each distinct revision is read once per write. The store is trusted: a dependency of a revision the writer may
+   * bind is part of that revision's rules, so the writer need not be able to read it.
+   */
+  private ValueConstraintBindingValidator.DefinitionSource publishedDefinitions() {
+    java.util.Map<String, Optional<JsonNode>> read = new java.util.HashMap<>();
+    return (id, version) -> read.computeIfAbsent(id + "@" + version, key -> {
+      if (bindingSources == null) return Optional.empty();
+      try {
+        ArtifactWithRevision<JsonNode> stored = bindingSources.findPublishedValueConstraint(id, version);
+        return stored == null ? Optional.empty() : Optional.of(stored.content());
+      } catch (IOException e) {
+        throw new java.io.UncheckedIOException(e);
+      }
+    }).orElse(null);
+  }
+
+  private @Nullable Response verifySources(JsonNode node, @Nullable JsonNode prior, String path, boolean resolve,
+      java.util.Map<JsonNode, JsonNode> revisions, ValueConstraintBindingValidator.DefinitionSource dependencies,
+      int depth) throws IOException {
+    if (!node.isObject()) return null;
+    if (depth > 96) return bindingFailure("bindingDepthExceeded", path);
+    if (prior != null && prior.path("items").isObject()) prior = prior.get("items");
+    if (node.path("items").isObject())
+      return verifySources(node.get("items"), prior, path + "/items", resolve, revisions, dependencies, depth + 1);
+    JsonNode ref = node.get("_valueConstraintRef");
+    if (ref != null) {
+      boolean retained = prior != null && !node.path("@id").asText("").isEmpty()
+          && node.path("@id").equals(prior.path("@id")) && ref.equals(prior.path("_valueConstraintRef"));
+      if (retained) return null; // Retention check above compared the effective rules.
+      if (!resolve || bindingSources == null) {
+        return CedarResponse.status(CedarResponseStatus.FORBIDDEN).errorKey(CedarErrorKey.INVALID_DATA)
+            .errorReasonKey(CedarErrorReasonKey.BINDING_VERIFICATION_UNAVAILABLE)
+            .message("New bindings require an authorized schema write").build();
+      }
+      JsonNode source = revisions.get(ref);
+      if (source == null) {
+        if (revisions.size() >= 256) return bindingFailure("bindingDependencyLimit", path);
+        var stored = bindingSources.findPublishedValueConstraint(ref.path("id").asText(), ref.path("version").asText());
+        if (stored == null) return bindingFailure("bindingSourceUnavailable", path + "/_valueConstraintRef");
+        source = stored.content();
+        revisions.put(ref, source);
+      }
+      var issues = ValueConstraintBindingValidator.verifyBindingAgainstSource(node, source, dependencies, path);
+      return issues.isEmpty() ? null : bindingFailure(issues.get(0).code(), issues.get(0).path());
+    }
+    for (var property : node.path("properties").properties()) {
+      String key = property.getKey();
+      Response error = verifySources(property.getValue(), prior == null ? null : prior.path("properties").get(key),
+          path + "/properties/" + key.replace("~", "~0").replace("/", "~1"), resolve, revisions, dependencies,
+          depth + 1);
+      if (error != null) return error;
+    }
+    return null;
+  }
+
+  private static Response bindingFailure(String reason, String path) {
+    return CedarResponse.badRequest().errorKey(CedarErrorKey.INVALID_DATA)
+        .errorReasonKey("bindingDependencyCycle".equals(reason) ? CedarErrorReasonKey.INVALID_RULE
+            : CedarErrorReasonKey.fromCode(reason))
+        .parameter("path", path).message("Invalid value constraint binding").build();
+  }
+
+  // Traverse schema occurrences only. A user key, a JSON-LD context or an instance value can
+  // legitimately use the same spelling as a binding and must remain ordinary data.
+  static boolean containsBinding(JsonNode schema) {
+    if (!schema.isObject()) return false;
+    if (schema.hasNonNull(org.metadatacenter.model.ModelNodeNames.VALUE_CONSTRAINT_REF)) return true;
+    if (schema.has("items") && containsBinding(schema.path("items"))) return true;
+    JsonNode children = schema.path("properties");
+    if (children.isObject()) {
+      for (JsonNode child : children) {
+        if (containsBinding(child)) return true;
+      }
+    }
+    return false;
+  }
+
   protected Response storeArtifactInDatabase(JsonNode artifact, ProvenanceInfo pi, CedarErrorKey notCreatedKey)
       throws CedarException {
     try {
@@ -160,6 +298,8 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
           return refusal;
         }
       }
+      Response bindingRefusal = refuseUnverifiedBinding(artifact, null);
+      if (bindingRefusal != null) return bindingRefusal;
       var created = createArtifactWithRevisionInService(artifact);
       JsonNode createdArtifact = created.content();
       MongoUtils.removeIdField(createdArtifact);
@@ -282,7 +422,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
       } else if (fieldNameList != null) {
         artifacts = findAllArtifactsInService(limit, offset, fieldNameList, FieldNameInEx.INCLUDE);
       } else {
-        artifacts = findAllArtifactsInService(limit, offset, FIELD_NAMES_EXCLUSION_LIST, FieldNameInEx.EXCLUDE);
+        artifacts = findAllArtifactsInService(limit, offset, excludedFields, FieldNameInEx.EXCLUDE);
       }
     } catch (IOException e) {
       return CedarResponse.internalServerError()
@@ -643,7 +783,11 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
       if (!ModelUtil.hasUsableChildId(child)) {
         unusable.add(path);
       }
-      collectUnusableChildIds(child, path, unusable);
+      // Only an element holds children. A field's 'properties' describe its value, including the object
+      // schema an IRI-valued field declares for its term-provenance 'version', which carries no '@id'.
+      if (ModelUtil.childResourceType(child) == CedarResourceType.ELEMENT) {
+        collectUnusableChildIds(child, path, unusable);
+      }
     });
   }
 
@@ -695,6 +839,8 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
       if (refusal != null) {
         return refusal;
       }
+      Response bindingRefusal = refuseUnverifiedBinding(updatedArtifact, currentArtifact);
+      if (bindingRefusal != null) return bindingRefusal;
       if (currentArtifact != null) {
         if (currentRevision == null)
           throw new IllegalStateException("The stored " + artifactLabel + " " + artifactId + " was read without its revision");
@@ -779,8 +925,11 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
     return creationProvenanceReplaced ? refuseInvalidNormalizedArtifact(updatedArtifact) : null;
   }
 
-  /** Answers a store failure during the insert or the replacement, the only calls that can raise one. */
-  private Response artifactWriteFailureResponse(String artifactId, CreateOrUpdate createOrUpdate,
+  /**
+   * Answers a store failure during the binding check, the insert or the replacement. The operation is null
+   * when the binding check failed before the write was chosen, and that failure is reported as an update.
+   */
+  private Response artifactWriteFailureResponse(String artifactId, @Nullable CreateOrUpdate createOrUpdate,
                                                 CedarErrorKey notCreatedKey, CedarErrorKey notUpdatedKey,
                                                 Exception exception) {
     CedarResponse.CedarResponseBuilder responseBuilder = CedarResponse.internalServerError()
@@ -964,11 +1113,15 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
     }
 
     try {
-      if (precondition.anyCurrentRevision()) {
+      if (precondition.anyCurrentRevision() && artifactType != CedarResourceType.VALUE_CONSTRAINT) {
         deleteArtifactInService(id);
       } else {
         deleteArtifactInService(id, snapshot.revision());
       }
+    } catch (org.metadatacenter.server.dao.ValueConstraintReferencedException e) {
+      // Never disclose the identity, count or permissions of other users' artifacts.
+      return CedarResponse.status(CedarResponseStatus.CONFLICT).id(id).errorKey(notDeletedKey)
+          .message("This revision is still in use and cannot be deleted.").build();
     } catch (TemplateReferencedException e) {
       return referencedTemplateRefusal(id, notDeletedKey, "deleted");
     } catch (ArtifactRevisionConflictException e) {

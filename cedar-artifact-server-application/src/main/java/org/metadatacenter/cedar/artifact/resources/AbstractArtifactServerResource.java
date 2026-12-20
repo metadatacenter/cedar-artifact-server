@@ -48,7 +48,6 @@ import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
@@ -64,12 +63,11 @@ public abstract class AbstractArtifactServerResource extends CedarMicroserviceRe
 
   private static final Logger log = LoggerFactory.getLogger(AbstractArtifactServerResource.class);
 
-  protected static List<String> FIELD_NAMES_EXCLUSION_LIST = List.of();
+  protected final List<String> excludedFields;
 
   protected AbstractArtifactServerResource(CedarConfig cedarConfig) {
     super(cedarConfig);
-    FIELD_NAMES_EXCLUSION_LIST = new ArrayList<>();
-    FIELD_NAMES_EXCLUSION_LIST.addAll(cedarConfig.getArtifactRESTAPI().getExcludedFields());
+    excludedFields = List.copyOf(cedarConfig.getArtifactRESTAPI().getExcludedFields());
   }
 
   protected void setProvenanceAndId(CedarResourceType cedarResourceType, JsonNode element, ProvenanceInfo pi) {

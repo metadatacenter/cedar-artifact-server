@@ -1,0 +1,8 @@
+type: value-constraint
+name: Specimen identifier
+description: Study specimen codes begin with SP- and contain 3 to 13 uppercase letters or digits after the prefix.
+id: https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000001
+datatype: xsd:string
+minLength: 6
+maxLength: 16
+regex: ^SP-[A-Z0-9]+$

@@ -6,6 +6,7 @@ import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.client.Invocation;
 import jakarta.ws.rs.core.Response;
 import org.junit.jupiter.api.Test;
+import org.metadatacenter.artifacts.model.reader.ArtifactSourceParser;
 import org.metadatacenter.constant.LinkedData;
 import org.metadatacenter.http.CedarResponseStatus;
 import org.metadatacenter.model.CedarResourceType;
@@ -14,6 +15,7 @@ import org.metadatacenter.util.json.JsonMapper;
 import java.io.IOException;
 import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
+import java.util.List;
 
 import static jakarta.ws.rs.core.HttpHeaders.AUTHORIZATION;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -173,6 +175,84 @@ public class SparseInstanceCompletionTest extends AbstractRestTest {
         "the refusal names the link that could not be followed");
   }
 
+  private String booleanInstance() throws IOException {
+    String template = createTemplate("""
+        type: template
+        name: Storage
+        children:
+          - key: filled
+            type: text-field
+            name: Note
+          - key: frozen
+            type: boolean-field
+            name: Frozen
+            datatype: xsd:boolean
+            default: false
+            configuration:
+              required: true
+        """);
+    return sparseInstanceYaml(template);
+  }
+
+  @Test
+  void completionAndReopeningNeverApplyTheDefaultToABlank() throws IOException {
+    JsonNode stored = createInstance(booleanInstance(), APPLICATION_YAML);
+    assertEquals("xsd:boolean", stored.at("/frozen/@type").textValue());
+    assertTrue(stored.at("/frozen/@value").isNull(), stored::toString);
+    String url = instanceUrl(stored.path("@id").textValue());
+    for (String scalar : List.of("false", "true", "null", "false")) {
+      ObjectNode update = stored.deepCopy();
+      JsonNode expected = JsonMapper.STRICT_MAPPER.readTree(scalar);
+      ((ObjectNode) update.get("frozen")).set("@value", expected);
+      try (Response response = request(url).header("If-Match", currentEtag(url, authHeaderTestUser1))
+          .put(Entity.json(update))) {
+        assertEquals(200, response.getStatus(), response.readEntity(String.class));
+      }
+      String yaml = request(url).accept(APPLICATION_YAML).get(String.class);
+      JsonNode exported = JsonMapper.STRICT_MAPPER.valueToTree(ArtifactSourceParser.yaml(yaml));
+      assertEquals("xsd:boolean", exported.at("/children/frozen/datatype").textValue());
+      assertEquals(expected, exported.at("/children/frozen/value"));
+      try (Response response = request(url).header("If-Match", currentEtag(url, authHeaderTestUser1))
+          .put(Entity.entity(yaml.replace("Alice", "Bob"), APPLICATION_YAML))) {
+        assertEquals(200, response.getStatus(), response.readEntity(String.class));
+      }
+      stored = JsonMapper.STRICT_MAPPER.readTree(request(url).get(String.class));
+      assertEquals(expected, stored.at("/frozen/@value"));
+      assertEquals("Bob", stored.at("/filled/@value").textValue());
+    }
+  }
+
+  @Test
+  void malformedReplacementsPreserveTheNegativeAnswerAndRevision() throws IOException {
+    String yaml = booleanInstance() + "  frozen:\n    datatype: xsd:boolean\n    value: false\n";
+    JsonNode created = createInstance(yaml, APPLICATION_YAML);
+    String url = instanceUrl(created.path("@id").textValue());
+    JsonNode before = JsonMapper.STRICT_MAPPER.readTree(request(url).get(String.class));
+    assertEquals(JsonMapper.STRICT_MAPPER.readTree("false"), before.at("/frozen/@value"));
+    String etag = currentEtag(url, authHeaderTestUser1);
+    for (String literal : List.of("null", "{}", "{\"@type\":\"xsd:boolean\"}", "{\"@value\":false}",
+        "{\"@type\":\"xsd:string\",\"@value\":false}",
+        "{\"@type\":\"xsd:boolean\",\"@value\":false,\"@language\":\"en\"}",
+        "{\"@type\":\"xsd:boolean\",\"@value\":true,\"@id\":\"https://example.org/code\"}",
+        "{\"@type\":\"xsd:boolean\",\"@value\":0}", "{\"@type\":\"xsd:boolean\",\"@value\":\"false\"}")) {
+      ObjectNode invalid = before.deepCopy();
+      invalid.set("frozen", JsonMapper.STRICT_MAPPER.readTree(literal));
+      try (Response response = request(url).header("If-Match", etag).put(Entity.json(invalid))) {
+        assertEquals(400, response.getStatus(), literal);
+      }
+    }
+    String exported = request(url).accept(APPLICATION_YAML).get(String.class);
+    assertTrue(exported.contains("value: false"), exported);
+    for (String token : List.of("'false'", "'true'", "0", "1", "yes", "no", "on", "off", "''")) {
+      try (Response response = request(url).header("If-Match", etag)
+          .put(Entity.entity(exported.replace("value: false", "value: " + token), APPLICATION_YAML))) {
+        assertEquals(400, response.getStatus(), token);
+      }
+    }
+    assertEquals(etag, currentEtag(url, authHeaderTestUser1));
+    assertEquals(before, JsonMapper.STRICT_MAPPER.readTree(request(url).get(String.class)));
+  }
+
   // Helpers
 
   private static String sparseInstanceYaml(String templateId) {
@@ -187,8 +267,12 @@ public class SparseInstanceCompletionTest extends AbstractRestTest {
   }
 
   private String createTemplate() throws IOException {
+    return createTemplate(TWO_FIELD_TEMPLATE);
+  }
+
+  private String createTemplate(String yaml) throws IOException {
     Response response = request(baseTestUrl + "/" + CedarResourceType.TEMPLATE.getPrefix())
-        .post(Entity.entity(TWO_FIELD_TEMPLATE, APPLICATION_YAML));
+        .post(Entity.entity(yaml, APPLICATION_YAML));
     assertEquals(CedarResponseStatus.CREATED.getStatusCode(), response.getStatus(),
         "the fixture template could not be created, so the assertions would be meaningless");
     JsonNode created = JsonMapper.STRICT_MAPPER.readTree(response.readEntity(String.class));

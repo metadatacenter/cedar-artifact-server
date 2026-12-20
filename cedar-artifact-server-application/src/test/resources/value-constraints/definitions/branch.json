@@ -1,0 +1,64 @@
+{
+  "@id": "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000003",
+  "@type": "https://schema.metadatacenter.org/core/ValueConstraint",
+  "@context": {
+    "xsd": "http://www.w3.org/2001/XMLSchema#",
+    "pav": "http://purl.org/pav/",
+    "bibo": "http://purl.org/ontology/bibo/",
+    "oslc": "http://open-services.net/ns/core#",
+    "schema": "http://schema.org/",
+    "skos": "http://www.w3.org/2004/02/skos/core#",
+    "schema:name": {
+      "@type": "xsd:string"
+    },
+    "schema:description": {
+      "@type": "xsd:string"
+    },
+    "skos:prefLabel": {
+      "@type": "xsd:string"
+    },
+    "skos:altLabel": {
+      "@type": "xsd:string"
+    },
+    "pav:createdOn": {
+      "@type": "xsd:dateTime"
+    },
+    "pav:createdBy": {
+      "@type": "@id"
+    },
+    "pav:lastUpdatedOn": {
+      "@type": "xsd:dateTime"
+    },
+    "oslc:modifiedBy": {
+      "@type": "@id"
+    }
+  },
+  "schema:name": "Epithelial cell types",
+  "schema:description": "Cell Ontology branch used for epithelial cell typing.",
+  "pav:createdOn": null,
+  "pav:createdBy": null,
+  "pav:lastUpdatedOn": null,
+  "oslc:modifiedBy": null,
+  "pav:version": "1.0.0",
+  "bibo:status": "bibo:published",
+  "schema:schemaVersion": "1.7.0",
+  "_valueConstraints": {
+    "datatype": "iri",
+    "values": [
+      {
+        "type": "branch",
+        "sourceAcronym": "CL",
+        "sourceName": "Cell Ontology",
+        "sourceSystem": "bioportal",
+        "termBaseIri": "http://purl.obolibrary.org/obo/CL_0000066",
+        "termBaseLabel": "epithelial cell",
+        "termMaxDepth": 0,
+        "version": {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "effectiveDate": "2026-07-01",
+          "declaredVersion": "2026-07-01"
+        }
+      }
+    ]
+  }
+}

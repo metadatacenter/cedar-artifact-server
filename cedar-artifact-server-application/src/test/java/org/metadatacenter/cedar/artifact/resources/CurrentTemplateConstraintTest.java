@@ -117,4 +117,31 @@ class CurrentTemplateConstraintTest extends BaseServerTest {
     }
     assertEquals("lowercase", read(instanceUrl).path("Company Name").path("@value").asText());
   }
+
+  @Test
+  void durationUpdatesRetainSavableAmountsAndRefuseMalformedReplacements() throws Exception {
+    ObjectNode template = read(templateUrl);
+    DurationWriteTest.durationRules(template);
+    updateTemplate(template);
+    for (String value : new String[]{"PT90M", "PT30S", "-P2D", "PT1.5H", "PT0S"}) {
+      ObjectNode before = read(instanceUrl);
+      String etag = currentEtag(instanceUrl, authHeaderValue);
+      ObjectNode instance = before.deepCopy();
+      ((ObjectNode) instance.at("/Export Good/Quantity")).put("@type", "xsd:duration").put("@value", value);
+      ObjectNode quality = report(instance);
+      boolean malformed = value.equals("PT1.5H");
+      assertEquals(value.equals("PT90M") || value.equals("PT0S"), quality.path("isValid").asBoolean(), quality.toString());
+      assertEquals(!malformed, quality.path("canSave").asBoolean(), quality.toString());
+      try (Response response = testClient.target(instanceUrl).request().header("Authorization", authHeaderValue)
+          .header("If-Match", etag).put(Entity.json(instance))) {
+        assertEquals(malformed ? 400 : 200, response.getStatus(), response.readEntity(String.class));
+      }
+      if (malformed) {
+        assertEquals(before, read(instanceUrl));
+        assertEquals(etag, currentEtag(instanceUrl, authHeaderValue));
+      } else {
+        assertEquals(instance.at("/Export Good/Quantity"), read(instanceUrl).at("/Export Good/Quantity"));
+      }
+    }
+  }
 }

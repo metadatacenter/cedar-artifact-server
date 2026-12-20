@@ -15,6 +15,51 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Both validation forms examine the same document against a template present in the embedded store. */
 class InstanceValidationWrapperTest extends AbstractRestTest {
+  @Test
+  void requiredBooleanDistinguishesNoFromIncompleteAndMalformed() throws Exception {
+    JsonNode template = create(CedarResourceType.TEMPLATE, """
+        type: template
+        name: Storage
+        children:
+          - key: Frozen
+            type: boolean-field
+            name: Frozen
+            datatype: xsd:boolean
+            configuration:
+              required: true
+        """);
+    ObjectNode instance = (ObjectNode) create(CedarResourceType.INSTANCE, """
+        type: instance
+        name: Specimen
+        isBasedOn: %s
+        children:
+          Frozen:
+            datatype: xsd:boolean
+            value: false
+        """.formatted(template.path("@id").textValue()));
+    ObjectNode answer = (ObjectNode) instance.path("Frozen");
+    assertEquals(JsonMapper.STRICT_MAPPER.readTree("false"), answer.path("@value"));
+    for (String type : List.of("xsd:boolean", "http://www.w3.org/2001/XMLSchema#boolean")) {
+      answer.put("@type", type);
+      for (boolean value : List.of(false, true)) {
+        answer.put("@value", value);
+        assertParity(template, instance, true);
+        assertEquals(JsonMapper.STRICT_MAPPER.readTree("true"), report(instance).path("isValid"));
+      }
+    }
+    answer.put("@type", "xsd:boolean").putNull("@value");
+    assertParity(template, instance, true);
+    JsonNode blank = report(instance);
+    assertEquals(JsonMapper.STRICT_MAPPER.readTree("false"), blank.path("isValid"));
+    assertTrue(blank.path("findings").findValuesAsText("code").contains("required"), blank::toString);
+    answer.put("@value", "false");
+    assertParity(template, instance, false);
+    answer.put("@value", false).putArray("@type").add("xsd:boolean").add("xsd:string");
+    assertParity(template, instance, false);
+    instance.remove("Frozen");
+    assertParity(template, instance, false);
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"instance", "schema", "instance,schema"})
   void legalFieldNamesDoNotBecomeRequestWrappers(String names) throws Exception {

@@ -171,13 +171,63 @@ public class VerbatimWriteIdentityTest extends AbstractResourceCrudTest {
         "a verbatim write reported success while storing a different document");
   }
 
+  /**
+   * An IRI-valued field declares its term-provenance 'version' as an object schema among its own
+   * properties. That declaration is part of the field's value, not a child, so a verbatim write that
+   * resends the stored document unchanged must not find an unidentified child in it.
+   */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("childKinds")
+  public void aVerbatimWriteOfAControlledTermChildStoresItAsSent(CedarResourceType kind) throws Exception {
+    String id = createWithOneChild(kind, CONTROLLED_TERM_CHILD);
+    StoredArtifact storage = kind == CedarResourceType.TEMPLATE
+        ? () -> TestUtil.templateService.findTemplate(id)
+        : () -> TestUtil.templateElementService.findTemplateElement(id);
+    ObjectNode submitted = (ObjectNode) stripped(storage.read());
+    Assertions.assertTrue(submitted.at("/properties/term/properties/version").isObject(),
+        "the fixture no longer declares term provenance, so it tests nothing: " + submitted);
+
+    Response response = verbatimPut(submitted, id, kind);
+    String body = response.readEntity(String.class);
+    response.close();
+
+    Assertions.assertEquals(CedarResponseStatus.OK.getStatusCode(), response.getStatus(), body);
+    Assertions.assertEquals(submitted, stripped(storage.read()),
+        "a verbatim write reported success while storing a different document");
+  }
+
+  private static Stream<CedarResourceType> childKinds() {
+    return Stream.of(CedarResourceType.TEMPLATE, CedarResourceType.ELEMENT);
+  }
+
+  private static final String TEXT_CHILD = """
+        - key: note
+          type: text-field
+          name: Note
+      """;
+
+  private static final String CONTROLLED_TERM_CHILD = """
+        - key: term
+          type: controlled-term-field
+          name: Dataset type
+          values:
+          - type: branch
+            sourceAcronym: HRAVS
+            sourceName: HRAVS
+            termBaseIri: https://purl.humanatlas.io/vocab/hravs#HRAVS_1000361
+            termBaseLabel: Dataset type
+            termMaxDepth: 0
+      """;
+
   private String createWithOneChild(CedarResourceType kind) throws IOException {
+    return createWithOneChild(kind, TEXT_CHILD);
+  }
+
+  private String createWithOneChild(CedarResourceType kind, String child) throws IOException {
     String yaml = "type: " + (kind == CedarResourceType.TEMPLATE ? "template" : "element") + "\n"
         + "name: Verbatim Child " + kind.getValue() + "\n"
         + "children:\n"
-        + "  - key: note\n"
-        + "    type: text-field\n"
-        + "    name: Note\n";
+        + child;
     Response created = testClient.target(TestUtil.getResourceUrlRoute(baseTestUrl, kind))
         .property(ClientProperties.READ_TIMEOUT, 15000)
         .request("application/json").header("Authorization", authHeader)

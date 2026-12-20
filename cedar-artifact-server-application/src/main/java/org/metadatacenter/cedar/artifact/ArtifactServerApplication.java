@@ -46,20 +46,28 @@ public class ArtifactServerApplication extends CedarMicroserviceApplicationWithM
     final CedarMicroserviceIndexResource index =
         new CedarMicroserviceIndexResource(cedarConfig, getServerName());
     environment.jersey().register(index);
-    environment.jersey().register(new ArtifactCountsResource(cedarConfig, templateFieldService, templateElementService, templateService, templateInstanceService));
+    environment.jersey().register(new ArtifactCountsResource(cedarConfig, templateFieldService, templateElementService, templateService, templateInstanceService, valueConstraintService));
 
     final TemplateFieldsResource fields = new TemplateFieldsResource(cedarConfig, templateFieldService);
+    fields.setBindingSources(valueConstraintService);
     environment.jersey().register(fields);
 
     final TemplateElementsResource elements = new TemplateElementsResource(cedarConfig, templateElementService);
+    elements.setBindingSources(valueConstraintService);
     environment.jersey().register(elements);
 
     final TemplatesResource templates = new TemplatesResource(cedarConfig, templateService, templateInstanceService);
+    templates.setBindingSources(valueConstraintService);
     environment.jersey().register(templates);
 
     final TemplateInstancesResource instances = new TemplateInstancesResource(cedarConfig, templateInstanceService,
         templateService);
     environment.jersey().register(instances);
+
+    // The reference guard and schema writers share the same MongoDB collections.
+    final ValueConstraintsResource valueConstraints = new ValueConstraintsResource(cedarConfig, valueConstraintService,
+        valueConstraintReferenceGuard);
+    environment.jersey().register(valueConstraints);
 
     final CommandResource commands = new CommandResource(cedarConfig, templateService);
     environment.jersey().register(commands);

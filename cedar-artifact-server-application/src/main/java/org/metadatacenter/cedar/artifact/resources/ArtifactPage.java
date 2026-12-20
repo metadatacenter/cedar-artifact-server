@@ -42,6 +42,18 @@ public class ArtifactPage extends PagedListResponse {
     }
   }
 
+  /** A page of standalone value constraints, for the API description. */
+  @Schema(name = "ValueConstraintPage")
+  static final class OfValueConstraints extends ArtifactPage {
+    // Never set: the field only describes the page to the API description.
+    @ArraySchema(schema = @Schema(implementation = org.metadatacenter.util.artifact.ValueConstraintDocument.class))
+    private @Nullable List<JsonNode> artifacts;
+
+    private OfValueConstraints() {
+      super(List.of(), "", 0, 1, 0);
+    }
+  }
+
   /** A page of template instances, for the API description. */
   @Schema(name = "InstanceArtifactPage")
   static final class OfInstances extends ArtifactPage {

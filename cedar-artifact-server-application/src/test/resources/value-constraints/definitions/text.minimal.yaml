@@ -1,0 +1,7 @@
+type: value-constraint
+name: Specimen identifier
+description: Study specimen codes begin with SP- and contain 3 to 13 uppercase letters or digits after the prefix.
+datatype: xsd:string
+minLength: 6
+maxLength: 16
+regex: ^SP-[A-Z0-9]+$

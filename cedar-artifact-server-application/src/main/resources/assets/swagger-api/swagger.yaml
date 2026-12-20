@@ -26,7 +26,7 @@ info:
     Artifacts are read and written as JSON or YAML, selected by the Accept and Content-Type
     headers. The compact YAML form is a lossy read-time convenience: it can be read but not stored.
   title: CEDAR Artifact Server API
-  version: 3.0.9
+  version: 3.0.10
 paths:
   /:
     get:
@@ -41,6 +41,71 @@ paths:
       summary: Describe this CEDAR service
       tags:
       - Service
+  /artifact-validations/value-constraint:
+    post:
+      description: "Validate a standalone value constraint in canonical JSON against\
+        \ the CEDAR model without storing it. YAML transcoding and caller authorization\
+        \ belong to the public resource server; this internal route accepts canonical\
+        \ JSON only. Validation checks structural and model-level validity (meta-schema,\
+        \ semantic rule checks, model reader and JSON/YAML renderability) without\
+        \ persistence, repository lookup or terminology verification. The report is\
+        \ returned with 200 whether or not the value constraint is valid: an invalid\
+        \ artifact is an answer, not a failed request. While the deployment disables\
+        \ composition, a definition stating an intersection, a reference to another\
+        \ value constraint or an exclusion is refused with 403 (compositionDisabled),\
+        \ as its write would be."
+      operationId: validateValueConstraint
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ValueConstraintDocument"
+        description: The canonical JSON value constraint to validate.
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationReport"
+          description: The validation report
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: The body is empty or is not a single JSON object
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: The deployment disables composition and the definition states
+            a composite rule (compositionDisabled)
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: Unsupported media type
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: The validation could not be run
+      security:
+      - api_key: []
+        artifact_service: []
+      summary: Validate a value constraint
+      tags:
+      - Command
   /artifact-validations/{resource_type}:
     post:
       description: "Validate an artifact against the CEDAR model without storing it.\
@@ -2950,6 +3015,608 @@ paths:
       summary: Replace a template
       tags:
       - Templates
+  /value-constraints:
+    get:
+      description: "List value constraints, one page at a time. The body carries the\
+        \ page's artifacts beside the size of the whole collection and links to the\
+        \ neighbouring pages. An offset past the end answers an empty page."
+      operationId: findAllValueConstraints
+      parameters:
+      - description: "How many artifacts to return, from 1 to 500. Defaults to 100."
+        in: query
+        name: limit
+        schema:
+          type: integer
+          format: int32
+          default: 100
+          maximum: 500
+          minimum: 1
+      - description: How many artifacts to skip before the first one returned. Defaults
+          to 0.
+        in: query
+        name: offset
+        schema:
+          type: integer
+          format: int32
+          default: 0
+          minimum: 0
+      - description: Return only the summary fields configured for this artifact type.
+        in: query
+        name: summary
+        schema:
+          type: boolean
+      - description: "Comma-separated list of fields to return, in place of the default\
+          \ selection. Each name is a dot-separated path whose segments are not empty\
+          \ and do not start with `$`, and no name may lie inside another. Refused\
+          \ with 400 together with `summary=true`."
+        in: query
+        name: field_names
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValueConstraintPage"
+          description: A page of value constraints
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: "The limit or offset is out of range, a field name can not\
+            \ be selected, or field_names is combined with summary=true"
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: Forbidden
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: Internal server error
+      security:
+      - api_key: []
+        artifact_service: []
+      summary: List value constraints
+      tags:
+      - Value constraints
+    post:
+      description: "Create a value constraint as a new draft at version 0.0.1. The\
+        \ body may be JSON or YAML, selected by the Content-Type header. A YAML body\
+        \ must be the full or minimal form. The server mints the identifier, so a\
+        \ JSON body states \"@id\": null and a YAML body states no id. A body stating\
+        \ another version, the published status or a predecessor is refused. The write\
+        \ is refused with 403 when the deployment disables definition writes (definitionWritesDisabled),\
+        \ or when it disables composition and the body states an intersection, a reference\
+        \ to another value constraint or an exclusion (compositionDisabled); both\
+        \ are enabled by default. The body is read with the artifact library's value-constraint\
+        \ reader and stored as the library renders it, once the validator accepts\
+        \ it."
+      operationId: createValueConstraint
+      parameters:
+      - description: "Not supported on writes, and rejected with 400. A write response\
+          \ always renders the full form, and the compact form can not be stored."
+        in: query
+        name: compact
+        schema:
+          type: boolean
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ValueConstraintDocument"
+          application/x-yaml:
+            schema:
+              $ref: "#/components/schemas/ValueConstraintDocument"
+          application/yaml:
+            schema:
+              $ref: "#/components/schemas/ValueConstraintDocument"
+        description: The value constraint to store.
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValueConstraintDocument"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/ValueConstraintDocument"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/ValueConstraintDocument"
+          description: The stored value constraint
+          headers:
+            CEDAR-Validation-Status:
+              description: Whether the artifact passed validation against the CEDAR
+                model. Every write is validated; an invalid artifact is refused rather
+                than stored.
+              schema:
+                type: string
+              style: simple
+            ETag:
+              description: Strong validator for the returned representation and its
+                stored revision. A representation suffix such as "7-yaml" identifies
+                different bytes of the same stored revision and is a valid write precondition.
+              schema:
+                type: string
+              style: simple
+            Location:
+              description: URL of the created artifact.
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: "The body is empty or malformed, carries an identifier, states\
+            \ a lifecycle other than a new draft, or failed validation"
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: Forbidden or definition writes disabled
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: Unsupported media type
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: Internal server error
+      security:
+      - api_key: []
+        artifact_service: []
+      summary: Create a value constraint draft
+      tags:
+      - Value constraints
+  /value-constraints/{id}:
+    get:
+      description: "Get a value constraint revision by identifier. Served as JSON\
+        \ or YAML, selected by the Accept header. With exact_version, answer only\
+        \ the published revision with exactly that identifier and version, as JSON.\
+        \ A draft, another version and an unknown identifier all answer 404."
+      operationId: findValueConstraint
+      parameters:
+      - description: "Output representation; overrides Accept. Unknown or repeated\
+          \ values return 400. `rdf-nquad` returns 406, since only instances have\
+          \ an RDF N-Quads representation."
+        in: query
+        name: format
+        schema:
+          type: string
+          enum:
+          - jsonld
+          - json
+          - yaml
+      - description: ETags the client holds. A match with the representation's current
+          ETag answers 304.
+        in: header
+        name: If-None-Match
+        schema:
+          type: string
+      - description: "Artifact UUID on this typed route, or a percent-encoded full\
+          \ IRI."
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\\
+            [\\]@!$&'()*+,;=%-]+)$"
+      - description: "The exact published version to read, such as 1.2.2."
+        in: query
+        name: exact_version
+        schema:
+          type: string
+      - description: "Return the compact YAML form. It is a lossy read-time convenience,\
+          \ so it is accepted only on reads."
+        in: query
+        name: compact
+        schema:
+          type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValueConstraintDocument"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/ValueConstraintDocument"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/ValueConstraintDocument"
+          description: The stored value constraint
+          headers:
+            ETag:
+              description: Strong validator for the returned representation and its
+                stored revision. A representation suffix such as "7-yaml" identifies
+                different bytes of the same stored revision and is a valid write precondition.
+              schema:
+                type: string
+              style: simple
+            Vary:
+              description: "Accept, since the representation is negotiated."
+              schema:
+                type: string
+              style: simple
+        "304":
+          description: The representation the client holds is current
+          headers:
+            ETag:
+              description: Strong validator for the returned representation and its
+                stored revision. A representation suffix such as "7-yaml" identifies
+                different bytes of the same stored revision and is a valid write precondition.
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: The identifier is not a valid URL
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: "No such value constraint, or no published revision with that\
+            \ version"
+        "406":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: The Accept header names no representation this artifact can
+            be served in.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: Internal server error
+      security:
+      - api_key: []
+        artifact_service: []
+      summary: Get a value constraint
+      tags:
+      - Value constraints
+    put:
+      description: "Create a 0.0.1 draft at an unused matching ID without If-Match,\
+        \ or replace a stored draft. The body may be JSON or YAML, selected by the\
+        \ Content-Type header. A YAML body must be the full or minimal form. The replacement\
+        \ is conditional, so the current ETag must be supplied in If-Match. The body\
+        \ restates the stored version, status and predecessor links unchanged, since\
+        \ a replacement changes no lifecycle. A published revision can not be replaced.\
+        \ The resource server also creates a successor draft here, at the unused identity\
+        \ its caller chose, with its internal successor transition and without If-Match;\
+        \ an identity already in use, or a predecessor that already has a successor,\
+        \ answers 409. The write is refused with 403 when the deployment disables\
+        \ definition writes (definitionWritesDisabled), or when it disables composition\
+        \ and the body states an intersection, a reference to another value constraint\
+        \ or an exclusion (compositionDisabled); both are enabled by default. The\
+        \ body is read with the artifact library's value-constraint reader and stored\
+        \ as the library renders it, once the validator accepts it."
+      operationId: updateValueConstraint
+      parameters:
+      - description: Required when the identifier already exists and the PUT replaces
+          it; omit it when creating an artifact with a new client-supplied identifier.
+          Supplying it for an absent artifact fails with 412 rather than creating
+          one.
+        in: header
+        name: If-Match
+        schema:
+          type: string
+      - description: "Artifact UUID on this typed route, or a percent-encoded full\
+          \ IRI."
+        in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|https?://[A-Za-z0-9._~:/?#\\\
+            [\\]@!$&'()*+,;=%-]+)$"
+      - description: "Not supported on writes, and rejected with 400. A write response\
+          \ always renders the full form, and the compact form can not be stored."
+        in: query
+        name: compact
+        schema:
+          type: boolean
+      - description: "Not supported for value constraints, and refused with 400."
+        in: query
+        name: verbatim
+        schema:
+          type: boolean
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ValueConstraintDocument"
+          application/x-yaml:
+            schema:
+              $ref: "#/components/schemas/ValueConstraintDocument"
+          application/yaml:
+            schema:
+              $ref: "#/components/schemas/ValueConstraintDocument"
+        description: The value constraint to store at that identifier.
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValueConstraintDocument"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/ValueConstraintDocument"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/ValueConstraintDocument"
+          description: The replaced value constraint
+          headers:
+            CEDAR-Validation-Status:
+              description: Whether the artifact passed validation against the CEDAR
+                model. Every write is validated; an invalid artifact is refused rather
+                than stored.
+              schema:
+                type: string
+              style: simple
+            ETag:
+              description: Strong validator for the returned representation and its
+                stored revision. A representation suffix such as "7-yaml" identifies
+                different bytes of the same stored revision and is a valid write precondition.
+              schema:
+                type: string
+              style: simple
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValueConstraintDocument"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/ValueConstraintDocument"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/ValueConstraintDocument"
+          description: Created initial draft
+          headers:
+            ETag:
+              description: Strong validator for the returned representation and its
+                stored revision. A representation suffix such as "7-yaml" identifies
+                different bytes of the same stored revision and is a valid write precondition.
+              schema:
+                type: string
+              style: simple
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: "The body is empty or malformed, names another identifier or\
+            \ changes the lifecycle, the stored revision is published, or the body\
+            \ failed validation"
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: Forbidden or definition writes disabled
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: No value constraint has this identifier
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: "A successor's identity is already in use (nodeAlreadyPresent),\
+            \ its predecessor already has a successor (successorExists), or a revision\
+            \ it references is no longer published; nothing was written"
+        "412":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: "The supplied If-Match value is stale, weak, or malformed,\
+            \ or another writer created, changed or deleted the artifact after it\
+            \ was read. When a revision exists, the error body's `parameters.currentETag`\
+            \ identifies it, unless the server could not read it after refusing the\
+            \ write. A template that instances reference can not be deleted or have\
+            \ its children replaced, and that refusal carries the `errorReasonKey`\
+            \ `templateReferencedInInstances`."
+        "415":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: Unsupported media type
+        "428":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: Writing over an artifact that already exists requires its current
+            ETag in If-Match.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/x-yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+            application/yaml:
+              schema:
+                $ref: "#/components/schemas/CedarError"
+          description: Internal server error
+      security:
+      - api_key: []
+        artifact_service: []
+      summary: Create or replace a value constraint draft
+      tags:
+      - Value constraints
 components:
   schemas:
     ArtifactCounts:
@@ -2965,6 +3632,9 @@ components:
           type: integer
           format: int64
         template:
+          type: integer
+          format: int64
+        valueConstraint:
           type: integer
           format: int64
     ArtifactDocument:
@@ -3051,6 +3721,11 @@ components:
           - templateInstanceNotDeleted
           - templateInstanceNotUpdated
           - templateInstancesNotListed
+          - valueConstraintNotCreated
+          - valueConstraintNotFound
+          - valueConstraintNotDeleted
+          - valueConstraintNotUpdated
+          - valueConstraintsNotListed
           - noReadAccessToResource
           - noWriteAccessToResource
           - noReadAccessToFolder
@@ -3063,6 +3738,8 @@ components:
           - noWriteAccessToTemplateField
           - noReadAccessToTemplateInstance
           - noWriteAccessToTemplateInstance
+          - noReadAccessToValueConstraint
+          - noWriteAccessToValueConstraint
           - noReadAccessToArtifact
           - noWriteAccessToArtifact
           - noReadAccessToCategory
@@ -3164,6 +3841,83 @@ components:
           type: string
           description: More specific machine-readable reason for the error.
           enum:
+          - alreadyPublished
+          - ambiguous-binding
+          - bindingAmbiguous
+          - bindingDatatypeMismatch
+          - bindingDependencyLimit
+          - bindingDepthExceeded
+          - bindingDetached
+          - bindingIdentityMismatch
+          - bindingSnapshotMismatch
+          - bindingSourceMissing
+          - bindingSourceNotPublished
+          - bindingSourceUnavailable
+          - bindingVerificationUnavailable
+          - bindingVersionMismatch
+          - bindingWritesDisabled
+          - compactBody
+          - compactNeedsYaml
+          - compositionDisabled
+          - definitionWritesDisabled
+          - dependency-limit
+          - dependency-unavailable
+          - detached-binding
+          - draftRequired
+          - emptyBody
+          - existingContentChanged
+          - forbidden-definition-key
+          - incompatible-datatype
+          - invalid-rule
+          - invalidCopy
+          - invalidCopySource
+          - invalidVersion
+          - jsonBodyRequired
+          - lifecycleChangeRefused
+          - lifecycleLinkChanged
+          - lifecycleLinkRefused
+          - lifecycleUnavailable
+          - malformed-reference
+          - malformed-snapshot
+          - malformedJson
+          - malformedYaml
+          - missing-datatype
+          - mixed-inline-and-bound
+          - model-version-conflict
+          - modelSupportUnavailable
+          - newDraftVersionRequired
+          - noRdfForm
+          - not-published
+          - notAFrozenPublication
+          - predecessorInvalid
+          - predecessorNotFound
+          - predecessorNotPublished
+          - predecessorRequired
+          - publicationRefused
+          - publishedStatusRequired
+          - referenceCheckUnavailable
+          - referenceOperandCopyUnavailable
+          - rejected-alias
+          - roundTripFailed
+          - snapshot-mismatch
+          - successorExists
+          - successorVersionRequired
+          - trustedServiceRequired
+          - unexpectedTransition
+          - unidentifiedBoundSchema
+          - unknown-key
+          - unpinnedTerminology
+          - unreadableYaml
+          - unresolved-reference
+          - unsupported-datatype
+          - unsupported-field-type
+          - unsupported-operator
+          - valueConstraintBinding
+          - version-mismatch
+          - versionBelowDraft
+          - versionNotAbovePredecessor
+          - wrong-reference-kind
+          - yamlConversionUnsupported
           - nonEmptyFolder
           - nonEmptyCategory
           - userHomeFolder
@@ -3556,6 +4310,134 @@ components:
       oneOf:
       - $ref: "#/components/schemas/ArtifactDocument"
       - $ref: "#/components/schemas/InstanceWithSchema"
+    ValueConstraintDocument:
+      type: object
+      additionalProperties: true
+      description: A standalone value constraint. Beyond the common artifact keys
+        it carries the model's versioning keys and its rules under `_valueConstraints`.
+        It has none of a field's JSON Schema keys. The rules under `_valueConstraints`
+        depend on the datatype.
+      properties:
+        '@context':
+          type: object
+          additionalProperties: true
+          description: JSON-LD context for the keys the artifact uses.
+        '@id':
+          type: string
+          format: uri
+          description: "The artifact's IRI. The server mints it on a POST, so a body\
+            \ sent to POST carries none; a body sent to PUT carries the IRI of the\
+            \ path."
+        '@type':
+          type: string
+          format: uri
+          description: IRI of the artifact kind.
+          enum:
+          - https://schema.metadatacenter.org/core/ValueConstraint
+        _annotations:
+          type: object
+          additionalProperties: true
+          description: "Annotations, keyed by property IRI, each a literal under `@value`\
+            \ or an IRI under `@id`."
+          nullable: true
+        _valueConstraints:
+          type: object
+          additionalProperties: true
+          description: "The rules: the datatype under `datatype` and the rule keys\
+            \ that datatype admits, such as a string's length and pattern, a number's\
+            \ range, or a coded constraint's ontologies, classes, branches, value\
+            \ sets, intersections, references and exclusions."
+        bibo:status:
+          type: string
+          description: Publication status. A published revision can no longer be changed.
+          enum:
+          - bibo:draft
+          - bibo:published
+        oslc:modifiedBy:
+          type: string
+          format: uri
+          description: IRI of the user who last changed it.
+        pav:createdBy:
+          type: string
+          format: uri
+          description: IRI of the user who created it.
+        pav:createdOn:
+          type: string
+          format: date-time
+          description: When the artifact was created.
+        pav:derivedFrom:
+          type: string
+          format: uri
+          description: "IRI of the value constraint this one was copied from, when\
+            \ there is one."
+          nullable: true
+        pav:lastUpdatedOn:
+          type: string
+          format: date-time
+          description: When the artifact was last changed.
+        pav:previousVersion:
+          type: string
+          format: uri
+          description: "IRI of the published revision this draft succeeds, when there\
+            \ is one."
+          nullable: true
+        pav:version:
+          type: string
+          description: The value constraint's own version. A new draft is 0.0.1.
+        schema:description:
+          type: string
+          description: Description shown with the name.
+        schema:identifier:
+          type: string
+          description: Caller-assigned identifier.
+          nullable: true
+        schema:name:
+          type: string
+          description: Display name.
+        schema:schemaVersion:
+          type: string
+          description: Version of the CEDAR model the value constraint conforms to.
+        skos:altLabel:
+          type: array
+          description: "Alternate labels, when any are stated."
+          items:
+            type: string
+            description: "Alternate labels, when any are stated."
+            nullable: true
+          nullable: true
+        skos:prefLabel:
+          type: string
+          description: "Preferred label, when one is stated."
+          nullable: true
+    ValueConstraintPage:
+      type: object
+      properties:
+        artifacts:
+          type: array
+          items:
+            $ref: "#/components/schemas/ValueConstraintDocument"
+        countCapped:
+          type: boolean
+          description: "Present and true when counting stopped at a ceiling, so totalCount\
+            \ is a lower bound and no last link is given"
+        currentOffset:
+          type: integer
+          format: int64
+          description: The offset of the first item on this page
+        paging:
+          type: object
+          additionalProperties:
+            type: string
+            description: "Links to the first, previous, next and last pages, keyed\
+              \ by relation. A relation with no page is absent"
+          description: "Links to the first, previous, next and last pages, keyed by\
+            \ relation. A relation with no page is absent"
+        request:
+          $ref: "#/components/schemas/PageRequest"
+        totalCount:
+          type: integer
+          format: int64
+          description: How many items match. A lower bound when countCapped is true
     WarningItem:
       type: object
       description: "Everything the artifact should change but need not, in the order\
