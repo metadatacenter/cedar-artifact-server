@@ -82,7 +82,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.BiPredicate;
 
 import static org.metadatacenter.constant.CedarPathParameters.PP_ID;
 import static org.metadatacenter.constant.CedarQueryParameters.QP_COMPACT;
@@ -158,11 +157,17 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
       "pav:createdBy", "pav:lastUpdatedOn", "oslc:modifiedBy", "_id");
 
   /**
-   * A resolver that resolves nothing. Given to the strict freezer on a publication that is already frozen, it makes
-   * the freezer refuse any term left unpinned instead of pinning it here, where no terminology service is consulted.
+   * The publishing service has already checked release availability. Accept only the two explicit
+   * reviewed keys here. Never convert an ordinary floating BioPortal operand at the storage boundary.
    */
   private static final ControlledTermVersionFreezer.VersionResolver NO_RESOLUTION =
       new ControlledTermVersionFreezer.VersionResolver() {
+        @Override
+        public boolean servesUnversioned(String system, String acronym) {
+          return ControlledTermVersionFreezer.CURRENT_SOURCE.equals(system)
+              && ControlledTermVersionFreezer.reviewedSource(system, acronym);
+        }
+
         @Override
         public Optional<VersionSpec> currentVersionByAcronym(String acronym) {
           return Optional.empty();
@@ -184,7 +189,8 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
    * the terminology service before it sent the publication, and this server has no terminology client of its own.
    * The check here proves only that nothing is left floating and that no stored pin changed.
    */
-  private static final BiPredicate<String, String> RELEASES_VERIFIED_BY_PUBLISHER = (acronym, versionId) -> true;
+  private static final StrictValueConstraintFreezer.PinVerifier RELEASES_VERIFIED_BY_PUBLISHER =
+      (system, acronym, versionId) -> !ControlledTermVersionFreezer.CURRENT_SOURCE.equals(system);
 
   private static final String YAML = HttpConstants.CONTENT_TYPE_APPLICATION_YAML;
   private static final String YAML_ALIAS = "application/yaml";
@@ -1356,7 +1362,7 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
   /**
    * Refuses a publication that is not the draft frozen. Three checks apply, in order. Every value the draft stores,
    * other than the publication lifecycle and provenance, must reappear unchanged, so no stored pin or rule changes.
-   * The artifact library must judge the body a frozen publication of the draft, which admits only new version pins.
+   * The artifact library checks each operand, including any transition to an explicit unversioned key.
    * The strict freezer, given no way to resolve a release, must find nothing left floating.
    */
   private static @Nullable Response refuseUnfrozenPublication(String id, ObjectNode document, JsonNode current) {
@@ -1369,19 +1375,19 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
     }
     if (!isFrozenPublication(current, document)) {
       return transitionBodyRefusal(errorKey, id, "notAFrozenPublication", "",
-          "The body is not the draft with its publication lifecycle and new terminology pins only");
+          "The publication changed the draft beyond its lifecycle and permitted terminology changes");
     }
     ObjectNode probe = document.deepCopy();
     try {
       StrictValueConstraintFreezer.freeze(probe, NO_RESOLUTION, RELEASES_VERIFIED_BY_PUBLISHER);
     } catch (IllegalStateException e) {
       return transitionBodyRefusal(errorKey, id, "unpinnedTerminology", "_valueConstraints",
-          "Every ontology, branch, class and value set must be pinned to a release before publication: "
+          "Publication requires a verified release or an explicitly approved unversioned source: "
               + e.getMessage());
     }
     if (!probe.equals(document)) {
       return transitionBodyRefusal(errorKey, id, "unpinnedTerminology", "_valueConstraints",
-          "Every ontology, branch, class and value set must be pinned to a release before publication");
+          "Publication requires a verified release or an explicitly approved unversioned source");
     }
     return null;
   }
@@ -1417,6 +1423,13 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
         if (root && PUBLICATION_MANAGED_KEYS.contains(entry.getKey())) {
           continue;
         }
+        // The library subsequently checks the complete operand, including type, acronym, source
+        // identity and absence of any previous pin. A stored release or other provider cannot move.
+        if ("sourceSystem".equals(entry.getKey()) && "bioportal".equalsIgnoreCase(entry.getValue().asText())
+            && ControlledTermVersionFreezer.CURRENT_SOURCE.equals(candidate.path("sourceSystem").textValue())
+            && ControlledTermVersionFreezer.reviewedSource("bioportal", stored.path("sourceAcronym").asText())
+            && stored.path("sourceAcronym").equals(candidate.path("sourceAcronym"))
+            && !stored.hasNonNull("version") && !candidate.has("version")) continue;
         String change = firstChange(entry.getValue(), candidate.get(entry.getKey()),
             path + "/" + entry.getKey().replace("~", "~0").replace("/", "~1"), false);
         if (change != null) {
