@@ -367,6 +367,32 @@ public class ValueConstraintLifecycleTest extends AbstractRestTest {
   }
 
   @Test
+  public void onlyReviewedExplicitCurrentOperandsCanRemainUnpinned() throws Exception {
+    String floating = fixture("branch.minimal.yaml").replaceAll("(?s)\n {4}version:.*$", "\n");
+    for (String source : List.of("GAZ", "HHEARVS", "CL")) {
+      String yaml = floating.replace("sourceAcronym: CL", "sourceAcronym: " + source);
+      Draft draft = createDraft(yaml, YAML);
+      ObjectNode candidate = publication(draft.document(), "1.0.0");
+      assertStatus(400, publish(draft.id(), draft.etag(), candidate));
+      ObjectNode operand = (ObjectNode) candidate.at("/_valueConstraints/values/0");
+      operand.put("sourceSystem", "bioportal-current");
+      ObjectNode wrongPin = candidate.deepCopy();
+      ((ObjectNode) wrongPin.at("/_valueConstraints/values/0")).putObject("version").put("id", "a".repeat(64));
+      assertStatus(400, publish(draft.id(), draft.etag(), wrongPin));
+      Assertions.assertEquals(draft.document(), stored(draft.id()));
+      if ("CL".equals(source)) {
+        assertStatus(400, publish(draft.id(), draft.etag(), candidate));
+        Assertions.assertEquals(draft.document(), stored(draft.id()));
+      } else {
+        assertStatus(200, publish(draft.id(), draft.etag(), candidate));
+        JsonNode persisted = stored(draft.id());
+        Assertions.assertEquals(candidate.get("_valueConstraints"), persisted.get("_valueConstraints"));
+        assertModelAndValidity(persisted);
+      }
+    }
+  }
+
+  @Test
   public void aPinnedDraftIsPublishedWithItsPinsIntact() throws Exception {
     Draft draft = createDraft(fixture("branch.minimal.yaml"), YAML);
     Response response = publish(draft.id(), draft.etag(), publication(draft.document(), "1.0.0"));
