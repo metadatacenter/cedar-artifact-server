@@ -253,11 +253,13 @@ public abstract class AbstractArtifactServerResource extends CedarMicroserviceRe
 
   private static Object renderJson(Artifact model) {
     JsonArtifactRenderer renderer = new JsonArtifactRenderer();
-    if (model instanceof TemplateSchemaArtifact template) return renderer.renderTemplateSchemaArtifact(template);
-    if (model instanceof ElementSchemaArtifact element) return renderer.renderElementSchemaArtifact(element);
-    if (model instanceof FieldSchemaArtifact field) return renderer.renderFieldSchemaArtifact(field);
-    if (model instanceof TemplateInstanceArtifact instance) return renderer.renderTemplateInstanceArtifact(instance);
-    throw new IllegalArgumentException("No JSON rendering for " + model.getClass().getSimpleName());
+    return switch (model) {
+      case TemplateSchemaArtifact template -> renderer.renderTemplateSchemaArtifact(template);
+      case ElementSchemaArtifact element -> renderer.renderElementSchemaArtifact(element);
+      case FieldSchemaArtifact field -> renderer.renderFieldSchemaArtifact(field);
+      case TemplateInstanceArtifact instance -> renderer.renderTemplateInstanceArtifact(instance);
+      default -> throw new IllegalArgumentException("No JSON rendering for " + model.getClass().getSimpleName());
+    };
   }
 
   private static ValidationReport withError(ValidationReport report, ErrorItem error) {
