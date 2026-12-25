@@ -20,16 +20,20 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Request-scoped exact-identifier checks. Each request may take 5 seconds, and all checks of a write
- * share 30 seconds and at most 256 distinct requests. A request that fails or runs out of time marks
+ * share 10 seconds and at most 256 distinct requests. A request that fails or runs out of time marks
  * its service unresponsive for the rest of the write, so every later check of that service is
  * unavailable without a request. A save therefore waits at most 5 seconds for a service that does
  * not answer, such as the terminology service while BioPortal hangs, whose own lookup budget is 20
- * seconds. Unavailability never becomes a negative membership answer. Requests are not retried.
+ * seconds. The shared limit stays below the time the resource server waits for this server,
+ * {@code servers.artifact.timeouts} in {@code cedar-main.yml}. Above it, the resource server could
+ * report a failed save that this server goes on to store. Unavailability never becomes a negative
+ * membership answer. Requests are not retried.
  *
  * <p>A save tolerates an unavailable check, so nothing downstream reports one. The write's
  * unavailable values are logged as one line, counted by service and reason, rather than one line
@@ -40,6 +44,7 @@ final class SemanticValueVerification {
   @FunctionalInterface interface Sender { HttpResponse<String> send(HttpRequest request) throws Exception; }
   private static final Logger log = LoggerFactory.getLogger(SemanticValueVerification.class);
   private static final Duration CALL_LIMIT = Duration.ofSeconds(5);
+  static final Duration WRITE_LIMIT = Duration.ofSeconds(10);
   private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
   private static final Map<String, String> AUTHORITY_ROUTES = Map.of(
       "ext-orcid", "orcid", "ext-ror", "ror", "ext-rrid", "rrid", "ext-pubmed", "pmid",
@@ -50,17 +55,24 @@ final class SemanticValueVerification {
   private final Map<String, JsonNode> checked = new HashMap<>();
   private final Set<String> unresponsive = new HashSet<>();
   private final Map<String, Integer> unavailableValues = new LinkedHashMap<>();
-  private final long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+  private final LongSupplier nanoTime;
+  private final long deadline;
 
   SemanticValueVerification(@Nullable String terminologyBase, @Nullable String bridgeBase, @Nullable String authorization) {
     this(terminologyBase, bridgeBase, authorization, request -> HTTP.send(request, HttpResponse.BodyHandlers.ofString()));
   }
   SemanticValueVerification(@Nullable String terminologyBase, @Nullable String bridgeBase, @Nullable String authorization,
                             Sender sender) {
+    this(terminologyBase, bridgeBase, authorization, sender, System::nanoTime);
+  }
+  SemanticValueVerification(@Nullable String terminologyBase, @Nullable String bridgeBase, @Nullable String authorization,
+                            Sender sender, LongSupplier nanoTime) {
     this.terminologyBase = terminologyBase;
     this.bridgeBase = bridgeBase;
     this.authorization = authorization;
     this.sender = sender;
+    this.nanoTime = nanoTime;
+    this.deadline = nanoTime.getAsLong() + WRITE_LIMIT.toNanos();
   }
 
   void defaults(JsonNode schema, String path, CedarValidationReport report) {
@@ -126,11 +138,13 @@ final class SemanticValueVerification {
   private JsonNode request(@Nullable String endpoint, JsonNode body, boolean controlled) {
     if (endpoint == null) return unavailable("the verifying service", "no address is configured for it");
     if (checked.size() >= 256) return unavailable(endpoint, "the write reached its limit of 256 distinct checks");
-    if (System.nanoTime() >= deadline) return unavailable(endpoint, "the write used its 30 seconds of checking");
+    long remaining = deadline - nanoTime.getAsLong();
+    if (remaining <= 0)
+      return unavailable(endpoint, "the write used its " + WRITE_LIMIT.toSeconds() + " seconds of checking");
     if (unresponsive.contains(endpoint)) return unavailable(endpoint, "an earlier check of this write found it unresponsive");
     try {
       HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(endpoint))
-          .timeout(Duration.ofNanos(Math.min(CALL_LIMIT.toNanos(), deadline - System.nanoTime())))
+          .timeout(Duration.ofNanos(Math.min(CALL_LIMIT.toNanos(), remaining)))
           .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body.toString()));
       if (authorization != null) request.header("Authorization", authorization);
       var response = sender.send(request.build());

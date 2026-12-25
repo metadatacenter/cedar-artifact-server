@@ -216,6 +216,40 @@ class SemanticValueVerificationTest {
     assertTrue(report.canSave());
   }
 
+  @Test void checksThatAnswerSlowlyStopAtTheWritesLimitAndTheSaveGoesAhead() throws Exception {
+    var schema = MAPPER.createObjectNode();
+    var properties = schema.putObject("properties");
+    var instance = MAPPER.createObjectNode();
+    for (String key : new String[]{"a", "b", "c", "d"}) {
+      properties.set(key, controlled());
+      instance.putObject(key).put("@id", "https://example.org/" + key);
+    }
+    var clock = new java.util.concurrent.atomic.AtomicLong();
+    var timeouts = new java.util.ArrayList<java.time.Duration>();
+    var report = CedarValidationReport.newInstanceReport();
+    var verification = new SemanticValueVerification("http://terms", "http://bridge", null, request -> {
+      timeouts.add(request.timeout().orElseThrow());
+      clock.addAndGet(java.time.Duration.ofSeconds(4).toNanos());
+      return response("passed", MAPPER.readTree(body(request)).get("termIri").textValue());
+    }, clock::get);
+    verification.instance(instance, schema, "", report);
+    assertEquals(java.util.List.of(java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(5),
+        java.time.Duration.ofSeconds(2)), timeouts);
+    assertEquals(java.util.Optional.of("Semantic verification was unavailable for 1 value of this write: "
+        + "1 because http://terms/bioportal/validate-term the write used its 10 seconds of checking"),
+        verification.unavailableSummary());
+    assertTrue(report.canSave());
+  }
+
+  @Test void aWritesChecksEndBeforeTheResourceServerStopsWaiting() {
+    var config = org.metadatacenter.config.CedarConfig.getInstance(
+        org.metadatacenter.config.environment.CedarEnvironmentVariableProvider.getFor(
+            org.metadatacenter.model.SystemComponent.SERVER_ARTIFACT));
+    int resourceServerWaits = config.getServers().getArtifact().getTimeouts().getResponseMillis().orElseThrow();
+    assertTrue(SemanticValueVerification.WRITE_LIMIT.toMillis() < resourceServerWaits,
+        "the resource server waits " + resourceServerWaits + " ms");
+  }
+
   @Test void aWriteWaitsAboutFiveSecondsForATerminologyServiceThatNeverAnswers() throws Exception {
     var hanging = new java.util.concurrent.CountDownLatch(1);
     var server = com.sun.net.httpserver.HttpServer.create(
