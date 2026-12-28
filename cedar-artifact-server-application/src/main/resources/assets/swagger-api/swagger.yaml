@@ -2078,7 +2078,8 @@ paths:
             application/yaml:
               schema:
                 $ref: "#/components/schemas/CedarError"
-          description: The identifier is not a valid URL
+          description: The identifier is invalid or the instance cannot be represented
+            as RDF
         "401":
           content:
             application/json:
