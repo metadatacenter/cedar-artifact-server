@@ -544,23 +544,17 @@ public class UpdateResourceTest extends AbstractResourceCrudTest {
    * it reads back a document neither the caller nor the server ever agreed on.
    */
   @Test
-  public void verbatimPutStoresAnOrphanPropertyMappingUnchanged() throws Exception {
+  public void verbatimPutRefusesAnOrphanPropertyMappingWithoutChangingStorage() throws Exception {
     ObjectNode template = createTemplateWithAttributeValueField();
     ObjectNode created = createInstanceWithAttributeValueField(template);
     String id = created.get(LinkedData.ID).asText();
     ObjectNode submitted = withOrphanPropertyMapping(created.deepCopy());
 
+    JsonNode before = stored(CedarResourceType.INSTANCE, id);
     Response response = verbatimPut(submitted, id, CedarResourceType.INSTANCE);
 
-    Assertions.assertEquals(CedarResponseStatus.OK.getStatusCode(), response.getStatus());
-    JsonNode stored = response.readEntity(JsonNode.class);
-    Assertions.assertEquals(PROPERTY_IRI_PREFIX + "orphan-term",
-        stored.path(LinkedData.CONTEXT).path(ORPHAN_ATTRIBUTE_NAME).asText(),
-        "a verbatim write reported success while storing a document it had pruned");
-    JsonNode storedInstance = TestUtil.templateInstanceService.findTemplateInstance(id);
-    MongoUtils.removeIdField(storedInstance);
-    Assertions.assertEquals(submitted, storedInstance,
-        "the stored instance differs from the one the verbatim write submitted");
+    assertRefused(response, CedarResponseStatus.BAD_REQUEST, CedarErrorKey.INVALID_DATA,
+        "Mapping names no declared child or attribute", CedarResourceType.INSTANCE, id, before);
   }
 
   /** Reads the artifact as storage holds it, or null when there is none, leaving out Mongo's own key. */
@@ -690,6 +684,9 @@ public class UpdateResourceTest extends AbstractResourceCrudTest {
   private void addTemplateChild(ObjectNode template, String childName, ObjectNode child) {
     ObjectNode ui = (ObjectNode) template.get("_ui");
     ((ArrayNode) ui.get("order")).add(childName);
+    if (!ATTRIBUTE_VALUE_FIELD_NAME.equals(childName)) {
+      ((ArrayNode) template.get("required")).add(childName);
+    }
     ((ObjectNode) ui.get("propertyLabels")).put(childName, childName);
     ((ObjectNode) ui.get("propertyDescriptions")).put(childName, "");
     ((ObjectNode) template.get("properties")).set(childName, child);
@@ -725,6 +722,7 @@ public class UpdateResourceTest extends AbstractResourceCrudTest {
     instance.put(SCHEMA_IS_BASED_ON, template.get(LinkedData.ID).asText());
     ((ObjectNode) instance.get(LinkedData.CONTEXT)).put(FIELD_NAME,
         propertyMapping(template, FIELD_NAME).get("enum").get(0).asText());
+    instance.putObject(FIELD_NAME).putNull("@value");
     instance.putArray(ATTRIBUTE_VALUE_FIELD_NAME).add(SAFE_ATTRIBUTE_NAME);
     instance.putObject(SAFE_ATTRIBUTE_NAME).put("@value", "a value");
 
