@@ -85,10 +85,16 @@ class SchemaBindingAndCrudTest {
       ValidationReport validate(JsonNode artifact, boolean verbatim) throws CedarException;
     }
 
+    @FunctionalInterface
+    interface Deleter {
+      void delete(String id, long expectedRevision) throws IOException, ArtifactServerResourceNotFoundException;
+    }
+
     CedarRequestContext requestContext;
     Finder finder = id -> null;
     Creator creator = artifact -> new ArtifactWithRevision<>(artifact, 1L);
     Updater updater = (id, content, rev) -> content;
+    Deleter deleter = (id, rev) -> {};
     Validator validator = (artifact, verbatim) -> CedarValidationReport.newEmptyReport();
 
     TestCrudResource(CedarConfig config, CedarResourceType type, boolean ensureFieldIds) {
@@ -142,7 +148,9 @@ class SchemaBindingAndCrudTest {
     }
 
     @Override
-    protected void deleteArtifactInService(String id, long expectedRevision) {
+    protected void deleteArtifactInService(String id, long expectedRevision)
+        throws IOException, ArtifactServerResourceNotFoundException {
+      deleter.delete(id, expectedRevision);
     }
 
     @Override
@@ -721,6 +729,24 @@ class SchemaBindingAndCrudTest {
         resource.requestContext, CedarErrorKey.TEMPLATE_FIELD_NOT_CREATED, CedarErrorKey.TEMPLATE_FIELD_NOT_UPDATED,
         false, current, 1L, false);
     assertEquals(412, refError.getStatus());
+  }
+
+  @Test
+  void deleteRefusedWhenValueConstraintStillInUseCarriesValueConstraintBindingReason() throws Exception {
+    TestCrudResource resource = new TestCrudResource(configWithBindingWrites(true), CedarResourceType.VALUE_CONSTRAINT, false);
+    ObjectNode stored = JsonMapper.MAPPER.createObjectNode().put(LinkedData.ID, VC_ID);
+    resource.finder = id -> new ArtifactWithRevision<>(stored, 3L);
+    resource.deleter = (id, rev) -> {
+      throw new org.metadatacenter.server.dao.ValueConstraintReferencedException(id);
+    };
+    when(resource.requestContext.getIfMatchHeader()).thenReturn(RevisionPreconditionParser.format(3L));
+
+    Response refused = resource.deleteArtifact(VC_ID, CedarPermission.VALUE_CONSTRAINT_DELETE,
+        CedarErrorKey.VALUE_CONSTRAINT_NOT_FOUND, CedarErrorKey.VALUE_CONSTRAINT_NOT_DELETED);
+    assertEquals(409, refused.getStatus());
+    JsonNode body = errorEntity(refused);
+    assertEquals("valueConstraintBinding", body.path("errorReasonKey").asText(), body.toString());
+    assertEquals("This revision is still in use and cannot be deleted.", body.path("message").asText());
   }
 
   @Test

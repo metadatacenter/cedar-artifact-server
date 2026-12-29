@@ -2,6 +2,8 @@ package org.metadatacenter.cedar.artifact.resources;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.Updates;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
@@ -9,7 +11,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.metadatacenter.bridge.CedarDataServices;
 import org.metadatacenter.cedar.artifact.resources.utils.TestUtil;
+import org.metadatacenter.constant.LinkedData;
+import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.model.request.OutputFormatType;
 
 
@@ -17,6 +22,7 @@ import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.metadatacenter.constant.CustomHttpConstants.HEADER_CEDAR_VALIDATION_STATUS;
 
 public class TemplateInstanceToRdfTest extends BaseServerTest {
@@ -46,6 +52,23 @@ public class TemplateInstanceToRdfTest extends BaseServerTest {
   public void removeResources() {
     removeInstance(instanceExampleId);
     removeTemplate(templateExampleId);
+  }
+
+  @Test
+  public void aStoredLabelWithoutALiteralReturnsTheFieldPathInsteadOfAnRdfDownload() {
+    // Seed an older record directly because a normal write now rejects this shape.
+    var store = TestUtil.getCedarConfig().getArtifactServerConfig();
+    var instances = CedarDataServices.getInstance().getMongoClientFactoryForDocuments().getClient()
+        .getDatabase(store.getDatabaseName()).getCollection(store.getMongoCollectionName(CedarResourceType.INSTANCE));
+    var malformed = new org.bson.Document("@value", null).append("rdfs:label", "Personal");
+    assertEquals(1, instances.updateOne(Filters.eq(LinkedData.ID, extractIdFromDocument(instanceExample)),
+        Updates.set("Company Name", malformed)).getModifiedCount());
+
+    try (Response response = sendGetRequest(TestRequestUrls.forFindingInstance(getPortNumber(), instanceExampleId,
+        OutputFormatType.RDF_NQUAD.getValue()))) {
+      assertEquals(400, response.getStatus());
+      assertTrue(response.readEntity(String.class).contains("/Company Name"));
+    }
   }
 
   @Test

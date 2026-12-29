@@ -308,6 +308,7 @@ public class VerbatimWriteIdentityTest extends AbstractResourceCrudTest {
     ((ObjectNode) instance.get(LinkedData.CONTEXT)).put(FIELD_NAME,
         template.get("properties").get(LinkedData.CONTEXT).get("properties").get(FIELD_NAME)
             .get("enum").get(0).asText());
+    instance.putObject(FIELD_NAME).putNull("@value");
     instance.putArray(ATTRIBUTE_VALUE_FIELD_NAME).add("named");
     instance.putObject("named").put("@value", "a value");
 
@@ -378,6 +379,9 @@ public class VerbatimWriteIdentityTest extends AbstractResourceCrudTest {
   private void addChild(ObjectNode template, String childName, ObjectNode child) {
     ObjectNode ui = (ObjectNode) template.get("_ui");
     ((ArrayNode) ui.get("order")).add(childName);
+    if (!ATTRIBUTE_VALUE_FIELD_NAME.equals(childName)) {
+      ((ArrayNode) template.get("required")).add(childName);
+    }
     ((ObjectNode) ui.get("propertyLabels")).put(childName, childName);
     ((ObjectNode) ui.get("propertyDescriptions")).put(childName, "");
     ((ObjectNode) template.get("properties")).set(childName, child);

@@ -1121,6 +1121,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
     } catch (org.metadatacenter.server.dao.ValueConstraintReferencedException e) {
       // Never disclose the identity, count or permissions of other users' artifacts.
       return CedarResponse.status(CedarResponseStatus.CONFLICT).id(id).errorKey(notDeletedKey)
+          .errorReasonKey(CedarErrorReasonKey.VALUE_CONSTRAINT_BINDING)
           .message("This revision is still in use and cannot be deleted.").build();
     } catch (TemplateReferencedException e) {
       return referencedTemplateRefusal(id, notDeletedKey, "deleted");

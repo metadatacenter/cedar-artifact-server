@@ -26,7 +26,7 @@ info:
     Artifacts are read and written as JSON or YAML, selected by the Accept and Content-Type
     headers. The compact YAML form is a lossy read-time convenience: it can be read but not stored.
   title: CEDAR Artifact Server API
-  version: 3.0.13
+  version: 3.0.14
 paths:
   /:
     get:
@@ -2078,7 +2078,8 @@ paths:
             application/yaml:
               schema:
                 $ref: "#/components/schemas/CedarError"
-          description: The identifier is not a valid URL
+          description: The identifier is invalid or the instance cannot be represented
+            as RDF
         "401":
           content:
             application/json:

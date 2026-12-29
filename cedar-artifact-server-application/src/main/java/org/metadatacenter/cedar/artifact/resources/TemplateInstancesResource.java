@@ -21,7 +21,9 @@ import org.metadatacenter.constant.CustomHttpConstants;
 import org.metadatacenter.constant.HttpConstants;
 import org.metadatacenter.error.CedarErrorKey;
 import org.metadatacenter.error.CedarErrorReasonKey;
+import org.metadatacenter.error.CedarErrorPack;
 import org.metadatacenter.exception.ArtifactServerResourceNotFoundException;
+import org.metadatacenter.exception.CedarBadRequestException;
 import org.metadatacenter.exception.CedarException;
 import org.metadatacenter.exception.CedarProcessingException;
 import org.metadatacenter.model.CedarResourceType;
@@ -198,7 +200,7 @@ public class TemplateInstancesResource extends AbstractArtifactCrudResource {
               @Header(name = "Vary", description = "Accept, where the representation was negotiated "
                   + "rather than named by `format`.", schema = @Schema(type = "string"))
           }),
-      @ApiResponse(responseCode = "400", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "The identifier is not a valid URL"),
+      @ApiResponse(responseCode = "400", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "The identifier is invalid or the instance cannot be represented as RDF"),
       @ApiResponse(responseCode = "401", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Unauthorized"),
       @ApiResponse(responseCode = "403", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "Forbidden"),
       @ApiResponse(responseCode = "404", content = @Content(schema = @Schema(implementation = CedarError.class)), description = "No such instance"),
@@ -577,7 +579,9 @@ public class TemplateInstancesResource extends AbstractArtifactCrudResource {
     try {
       return new JsonLdDocument(templateInstance).asRdf();
     } catch (RdfConversionException e) {
-      throw new CedarProcessingException("Error while converting the instance to RDF", e);
+      throw new CedarBadRequestException(new CedarErrorPack()
+          .errorKey(CedarErrorKey.INVALID_DATA)
+          .message("The stored instance could not be converted to RDF: " + e.getMessage()));
     }
   }
 
