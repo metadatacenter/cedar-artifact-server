@@ -105,7 +105,7 @@ public class SemanticDefaultOnWriteTest {
       type: controlled-term-field
       name: Dataset type
       default:
-        value: %s
+        id: %s
         label: Visium (no probes)
       values:
       - type: branch
