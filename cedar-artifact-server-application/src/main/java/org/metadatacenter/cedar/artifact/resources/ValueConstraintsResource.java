@@ -156,6 +156,10 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
   private static final Set<String> PUBLICATION_MANAGED_KEYS = Set.of(BIBO_STATUS, PAV_VERSION, "pav:createdOn",
       "pav:createdBy", "pav:lastUpdatedOn", "oslc:modifiedBy", "_id");
 
+  /** The top-level keys a draft renumber may change or the server sets itself. */
+  private static final Set<String> RENUMBER_MANAGED_KEYS = Set.of(PAV_VERSION, "pav:createdOn",
+      "pav:createdBy", "pav:lastUpdatedOn", "oslc:modifiedBy", "_id");
+
   /**
    * The publishing service has already checked release availability. Accept only the two explicit
    * reviewed keys here. Never convert an ordinary floating BioPortal operand at the storage boundary.
@@ -671,6 +675,9 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
       if (transition.refusal() != null) {
         return transitionRefusal(transition.refusal(), CedarErrorKey.VALUE_CONSTRAINT_NOT_UPDATED, id);
       }
+      if (transition.transition() == ValueConstraintWriteGate.Transition.RENUMBER) {
+        return renumberValueConstraint(c, id, compactParam, verbatimParam, requestBody);
+      }
       return publishValueConstraint(c, id, compactParam, verbatimParam, requestBody);
     }
 
@@ -1024,6 +1031,152 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
         .header(CustomHttpConstants.HEADER_CEDAR_VALIDATION_STATUS, CedarValidationReport.IS_VALID)
         .entity(canonical)
         .build());
+  }
+
+  /**
+   * Renumbers a draft. The request is a trusted transition whose If-Match names the draft's current revision and
+   * whose JSON body is the draft with only its {@code pav:version} changed to a valid version strictly above its
+   * published predecessor (if any). Status, links and rules remain unchanged.
+   */
+  private Response renumberValueConstraint(CedarRequestContext c, String id, Optional<Boolean> compactParam,
+                                           Optional<Boolean> verbatimParam, String requestBody)
+      throws CedarException {
+    CedarErrorKey errorKey = CedarErrorKey.VALUE_CONSTRAINT_NOT_UPDATED;
+    Response refusal = refuseWhenWritesDisabled(errorKey);
+    if (refusal != null) {
+      return refusal;
+    }
+    rejectCompactOnWriteOperations(compactParam);
+    if (verbatimParam.orElse(false)) {
+      return verbatimRefusal(id);
+    }
+    refusal = refuseNonJsonTransitionBody(errorKey, id);
+    if (refusal != null) {
+      return refusal;
+    }
+
+    ArtifactWithRevision<JsonNode> snapshot;
+    try {
+      snapshot = valueConstraintService.findValueConstraintWithRevision(id);
+    } catch (IOException e) {
+      throw new CedarProcessingException(e);
+    }
+    if (snapshot == null) {
+      return notFound(id);
+    }
+    JsonNode current = snapshot.content();
+    MongoUtils.removeIdField(current);
+    long currentRevision = snapshot.revision();
+    if (PUBLISHED_STATUS.equals(current.path(BIBO_STATUS).asText(null))) {
+      return publishedRefusal(id);
+    }
+    if (!DRAFT_STATUS.equals(current.path(BIBO_STATUS).asText(null))) {
+      return transitionBodyRefusal(errorKey, id, "draftRequired", BIBO_STATUS,
+          "Only a stored draft can be renumbered");
+    }
+    Response preconditionFailure = enforceIfMatch(c.getIfMatchHeader(), currentRevision, id);
+    if (preconditionFailure != null) {
+      return preconditionFailure;
+    }
+
+    ObjectNode document;
+    try {
+      document = parseBody(requestBody);
+    } catch (ValueConstraintCodec.InvalidValueConstraintException e) {
+      return invalidDocument(errorKey, id, e);
+    }
+    enforceMandatoryFieldsInPut(id, document, CedarResourceType.VALUE_CONSTRAINT, errorKey);
+    refusal = refuseRenumberLifecycle(id, document, current);
+    if (refusal != null) {
+      return refusal;
+    }
+
+    ProvenanceInfo pi = provenanceUtil.build(c.requireCedarUser());
+    provenanceUtil.patchProvenanceInfo(document, pi);
+    provenanceUtil.preserveCreationProvenance(document, current);
+
+    ObjectNode canonical;
+    try {
+      canonical = prepare(document, errorKey, id);
+    } catch (Refused e) {
+      return e.response;
+    }
+    if (!id.equals(canonical.path(LinkedData.ID).asText())
+        || !DRAFT_STATUS.equals(canonical.path(BIBO_STATUS).asText(null))
+        || !document.path(PAV_VERSION).equals(canonical.path(PAV_VERSION))
+        || refuseLinkChange(errorKey, id, canonical, current) != null
+        || !sameExcluding(current, canonical, RENUMBER_MANAGED_KEYS)) {
+      throw new IllegalStateException("The rendering of a value constraint renumber changed its identity, "
+          + "lifecycle or content");
+    }
+
+    try {
+      guardedWrite(canonical, currentRevision,
+          () -> valueConstraintService.updateValueConstraint(id, canonical.deepCopy(), currentRevision));
+    } catch (ReferencedRevisionUnavailable e) {
+      return referencedRevisionUnavailable(errorKey, id);
+    } catch (PublishedArtifactImmutableException e) {
+      return publishedSinceRead(id);
+    } catch (ArtifactRevisionConflictException e) {
+      return movedOnSinceRead(id);
+    } catch (ArtifactServerResourceNotFoundException e) {
+      return disappearedDuringConditionalUpdate(id);
+    } catch (IllegalArgumentException e) {
+      return storeRefusal(errorKey, id, e);
+    } catch (IOException e) {
+      return CedarResponse.internalServerError()
+          .id(id)
+          .errorKey(errorKey)
+          .message("The value constraint can not be renumbered")
+          .exception(e)
+          .build();
+    }
+    return negotiateWriteResponse(CedarResponse.ok()
+        .header(HttpHeaders.ETAG, etag(currentRevision + 1L))
+        .header(CustomHttpConstants.HEADER_CEDAR_VALIDATION_STATUS, CedarValidationReport.IS_VALID)
+        .entity(canonical)
+        .build());
+  }
+
+  private @Nullable Response refuseRenumberLifecycle(String id, ObjectNode document, JsonNode current)
+      throws CedarException {
+    CedarErrorKey errorKey = CedarErrorKey.VALUE_CONSTRAINT_NOT_UPDATED;
+    JsonNode status = document.get(BIBO_STATUS);
+    if (status == null || !status.isTextual() || !DRAFT_STATUS.equals(status.textValue())) {
+      return transitionBodyRefusal(errorKey, id, "draftRequired", BIBO_STATUS,
+          "Renumbering a draft must keep status " + DRAFT_STATUS);
+    }
+    JsonNode version = document.get(PAV_VERSION);
+    if (version == null || !version.isTextual()
+        || !ValueConstraintDocuments.isScalarVersion(version.textValue())
+        || compareVersions(version.textValue(), "0.0.0") <= 0) {
+      return transitionBodyRefusal(errorKey, id, "invalidVersion", PAV_VERSION,
+          "A version is three dot-separated numbers above 0.0.0, such as 1.2.2, not " + version);
+    }
+    Response refusal = refuseLinkChange(errorKey, id, document, current);
+    if (refusal != null) {
+      return refusal;
+    }
+    if (!sameExcluding(current, document, RENUMBER_MANAGED_KEYS)) {
+      return transitionBodyRefusal(errorKey, id, "existingContentChanged", "",
+          "Renumbering a draft changes only " + PAV_VERSION + "; all other content must remain unchanged");
+    }
+    JsonNode previous = current.get(PAV_PREVIOUS_VERSION);
+    if (!isAbsent(previous)) {
+      return refusePredecessor(errorKey, id, previous.asText(), version.textValue(), id);
+    }
+    return null;
+  }
+
+  private static boolean sameExcluding(JsonNode stored, JsonNode candidate, Set<String> excludedKeys) {
+    if (!stored.isObject() || !candidate.isObject()) {
+      return false;
+    }
+    ObjectNode left = (ObjectNode) stored.deepCopy();
+    ObjectNode right = (ObjectNode) candidate.deepCopy();
+    excludedKeys.forEach(left::remove);
+    excludedKeys.forEach(right::remove);
+    return left.equals(right);
   }
 
   /**

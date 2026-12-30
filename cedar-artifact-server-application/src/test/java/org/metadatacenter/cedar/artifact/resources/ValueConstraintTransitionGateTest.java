@@ -37,12 +37,18 @@ public class ValueConstraintTransitionGateTest {
     }
     Assertions.assertEquals(new TransitionRequest(Transition.PUBLISH, null),
         ValueConstraintWriteGate.transition("PUT", List.of("publish"), true));
+    Assertions.assertEquals(new TransitionRequest(Transition.RENUMBER, null),
+        ValueConstraintWriteGate.transition("PUT", List.of("renumber"), true));
     Assertions.assertEquals(Refusal.UNEXPECTED_TRANSITION,
         ValueConstraintWriteGate.transition("POST", List.of("publish"), true).refusal());
+    Assertions.assertEquals(Refusal.UNEXPECTED_TRANSITION,
+        ValueConstraintWriteGate.transition("POST", List.of("renumber"), true).refusal());
     Assertions.assertEquals(Refusal.UNEXPECTED_TRANSITION,
         ValueConstraintWriteGate.transition("DELETE", List.of("successor"), true).refusal());
     Assertions.assertEquals(Refusal.UNEXPECTED_TRANSITION,
         ValueConstraintWriteGate.transition("DELETE", List.of("publish"), true).refusal());
+    Assertions.assertEquals(Refusal.UNEXPECTED_TRANSITION,
+        ValueConstraintWriteGate.transition("DELETE", List.of("renumber"), true).refusal());
   }
 
   @Test
@@ -60,6 +66,8 @@ public class ValueConstraintTransitionGateTest {
     Assertions.assertEquals(Refusal.TRUSTED_SERVICE_REQUIRED,
         ValueConstraintWriteGate.transition("PUT", List.of("publish"), false).refusal());
     Assertions.assertEquals(Refusal.TRUSTED_SERVICE_REQUIRED,
+        ValueConstraintWriteGate.transition("PUT", List.of("renumber"), false).refusal());
+    Assertions.assertEquals(Refusal.TRUSTED_SERVICE_REQUIRED,
         ValueConstraintWriteGate.transition("POST", List.of("successor"), false).refusal());
   }
 
@@ -70,6 +78,7 @@ public class ValueConstraintTransitionGateTest {
     Assertions.assertEquals("trustedServiceRequired", Refusal.TRUSTED_SERVICE_REQUIRED.code());
     Assertions.assertEquals("lifecycleUnavailable", Refusal.LIFECYCLE_UNAVAILABLE.code());
     Assertions.assertEquals("publish", Transition.PUBLISH.value());
+    Assertions.assertEquals("renumber", Transition.RENUMBER.value());
     Assertions.assertEquals("successor", Transition.SUCCESSOR.value());
   }
 

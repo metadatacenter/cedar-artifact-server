@@ -66,6 +66,8 @@ final class ValueConstraintWriteGate {
   enum Transition {
     /** Replaces a draft with its published revision. Requested with PUT on the draft, conditionally. */
     PUBLISH("publish", "PUT"),
+    /** Changes a draft's pav:version without changing its status or content. Requested with PUT, conditionally. */
+    RENUMBER("renumber", "PUT"),
     /**
      * Creates a draft that follows a published revision, at a minted identity when requested with POST, or at the
      * unused identity of the path when requested with PUT.
