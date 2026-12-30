@@ -370,7 +370,7 @@ public class ValueConstraintWriteTest extends AbstractRestTest {
               sourceAcronym: CL
               sourceName: Cell Ontology
               sourceSystem: bioportal
-          """ + (uri == null ? "" : "    sourceUri: " + uri + "\n");
+          """ + (uri == null ? "" : "    sourceServiceUri: " + uri + "\n");
     }
     ObjectNode draft = newDraftJson();
     draft.put("schema:name", "Cell types").put("schema:description", "Terms from the Cell Ontology.");

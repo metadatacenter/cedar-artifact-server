@@ -5530,7 +5530,7 @@
           "_valueConstraints" : {
             "type" : "object",
             "additionalProperties" : true,
-            "description" : "The rules: the datatype under `datatype` and the rule keys that datatype admits, such as a string's length and pattern, a number's range, or a coded constraint's ontologies, classes, branches, value sets, intersections, references and exclusions."
+            "description" : "The rules: the datatype under `datatype` and the rule keys that datatype admits, such as a string's length and pattern, a number's range, or a coded constraint's ontologies, classes, branches, intersections, references and exclusions."
           },
           "bibo:status" : {
             "type" : "string",

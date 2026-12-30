@@ -48,7 +48,7 @@ public class ValueConstraintCodecTest {
 
   @ParameterizedTest
   @ValueSource(strings = {
-      "datatype: xsd:duration\nminValue: -PT0.000000000000000001S\nmaxValue: P1M\ncoarsestGranularity: hour\nfinestGranularity: decimalSecond",
+      "datatype: xsd:duration\nminValue: -PT0.000000000000000001S\nmaxValue: P1M\ncoarsestGranularity: hour\nfinestGranularity: fractional-second",
       "datatype: xsd:boolean",
       "datatype: xsd:date\ngranularity: day",
       "datatype: xsd:time\ngranularity: minute\ntimezoneEnabled: false",
@@ -61,7 +61,9 @@ public class ValueConstraintCodecTest {
     Assertions.assertEquals("1.7.0", document.path("schema:schemaVersion").asText());
     JsonNode expected = JsonMapper.MAPPER.valueToTree(
         org.metadatacenter.artifacts.model.reader.ArtifactSourceParser.yaml(rules));
-    Assertions.assertEquals(expected, document.path("_valueConstraints"));
+    JsonNode expectedJson = JsonMapper.MAPPER.valueToTree(
+        org.metadatacenter.artifacts.model.reader.ArtifactSourceParser.yaml(rules.replace("fractional-second", "decimalSecond")));
+    Assertions.assertEquals(expectedJson, document.path("_valueConstraints"));
     Assertions.assertEquals(document, ValueConstraintCodec.renderJson(ValueConstraintCodec.read(document)));
     for (boolean compact : List.of(false, true)) {
       String output = ValueConstraintCodec.jsonToYaml(document, compact);

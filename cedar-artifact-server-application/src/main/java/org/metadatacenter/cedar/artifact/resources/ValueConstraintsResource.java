@@ -178,10 +178,6 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
           return Optional.empty();
         }
 
-        @Override
-        public Optional<VersionSpec> currentVersionByValueSetCollection(String vsCollection) {
-          return Optional.empty();
-        }
       };
 
   /**
