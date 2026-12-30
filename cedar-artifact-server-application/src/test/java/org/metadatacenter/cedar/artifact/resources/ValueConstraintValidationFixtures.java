@@ -157,16 +157,21 @@ final class ValueConstraintValidationFixtures {
         type: element
         name: Specimen collection
         description: Collection metadata.
+        version: 0.0.1
+        status: draft
+        modelVersion: 1.7.0
         children:
           - key: specimenId
             type: text-field
             name: Specimen ID at collection
             description: Enter the identifier on the collection tube.
+            configuration:
+              propertyIri: https://schema.metadatacenter.org/properties/specimenId
             constraint:
               id: %s
               version: 1.2.2
         """.formatted(TEXT_ID);
-    ElementSchemaArtifact unresolved = new YamlArtifactReader(true)
+    ElementSchemaArtifact unresolved = new YamlArtifactReader(false)
         .readElementSchemaArtifact(ArtifactSourceParser.yaml(yaml));
     ElementSchemaArtifact resolved = ValueConstraintProjection.resolve(unresolved, publishedFixturesResolver());
     return new JsonArtifactRenderer().renderElementSchemaArtifact(resolved);
@@ -178,16 +183,21 @@ final class ValueConstraintValidationFixtures {
         type: template
         name: Specimen study
         description: Study template with a bound specimen identifier field.
+        version: 0.0.1
+        status: draft
+        modelVersion: 1.7.0
         children:
           - key: specimenId
             type: text-field
             name: Specimen ID at collection
             description: Enter the identifier on the collection tube.
+            configuration:
+              propertyIri: https://schema.metadatacenter.org/properties/specimenId
             constraint:
               id: %s
               version: 1.2.2
         """.formatted(TEXT_ID);
-    TemplateSchemaArtifact unresolved = new YamlArtifactReader(true)
+    TemplateSchemaArtifact unresolved = new YamlArtifactReader(false)
         .readTemplateSchemaArtifact(ArtifactSourceParser.yaml(yaml));
     TemplateSchemaArtifact resolved = ValueConstraintProjection.resolve(unresolved, publishedFixturesResolver());
     return new JsonArtifactRenderer().renderTemplateSchemaArtifact(resolved);

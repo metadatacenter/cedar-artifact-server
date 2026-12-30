@@ -32,6 +32,7 @@ import org.metadatacenter.config.CedarConfig;
 import org.metadatacenter.exception.CedarException;
 import org.metadatacenter.exception.CedarProcessingException;
 import org.metadatacenter.constant.HttpConstants;
+import org.metadatacenter.constant.LinkedData;
 import org.metadatacenter.model.CedarResourceType;
 import org.metadatacenter.util.artifact.ArtifactYamlTranscoder;
 import org.metadatacenter.model.request.ResourceType;
@@ -301,10 +302,16 @@ public class CommandResource extends AbstractArtifactServerResource {
       throw new IllegalStateException("The type " + resourceType + " has no resource type");
     }
     // A YAML instance is completed against its template, as a write of it is, so that this reports
-    // what the write would decide rather than every field the YAML could not express.
+    // what the write would decide rather than every field the YAML could not express. Likewise, a
+    // minimal YAML template or element omits child property IRIs that a write mints before validating.
     ArtifactYamlTranscoder.TemplateResolver templates =
         kind == CedarResourceType.INSTANCE ? templateService::findTemplate : null;
     JsonNode resourceNode = artifactRequestBody(requestBody, kind, templates).requireJson();
+    if (ArtifactYamlTranscoder.isYaml(httpHeaders.getMediaType())
+        && (kind == CedarResourceType.TEMPLATE || kind == CedarResourceType.ELEMENT)
+        && resourceNode.path(LinkedData.ID).isNull()) {
+      linkedDataUtil.addChildPropertyIris(resourceNode, kind);
+    }
     ValidationReport validationReport = validateResource(resourceNode, resourceType);
     return Response.ok().entity(validationReport).build();
   }

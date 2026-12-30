@@ -593,6 +593,44 @@ public class UpdateResourceTest extends AbstractResourceCrudTest {
         "A named attribute requires a property IRI", CedarResourceType.INSTANCE, id, before);
   }
 
+  @Test
+  public void ordinaryPutMintsChildPropertyIriWhileVerbatimPutRefusesMissing() throws Exception {
+    ObjectNode created = createTemplateWithAttributeValueField();
+    String id = created.get(LinkedData.ID).asText();
+
+    // Ordinary PUT: removing an ordinary child's property IRI mints a new one on save.
+    ObjectNode missingIri = created.deepCopy();
+    ObjectNode contextProps = (ObjectNode) missingIri.get("properties").get(LinkedData.CONTEXT).get("properties");
+    contextProps.remove(FIELD_NAME);
+    ArrayNode contextRequired = (ArrayNode) missingIri.get("properties").get(LinkedData.CONTEXT).get("required");
+    for (int i = contextRequired.size() - 1; i >= 0; i--) {
+      if (FIELD_NAME.equals(contextRequired.get(i).asText())) {
+        contextRequired.remove(i);
+      }
+    }
+    Response normalResponse = put(missingIri, id, CedarResourceType.TEMPLATE);
+    Assertions.assertEquals(CedarResponseStatus.OK.getStatusCode(), normalResponse.getStatus());
+    JsonNode normalSaved = normalResponse.readEntity(JsonNode.class);
+    normalResponse.close();
+    String minted = propertyMapping((ObjectNode) normalSaved, FIELD_NAME).path("enum").path(0).asText();
+    Assertions.assertTrue(minted.startsWith(PROPERTY_IRI_PREFIX), "expected minted child property IRI: " + minted);
+
+    // Verbatim PUT: missing child property IRI must be refused without changing storage.
+    ObjectNode verbatimMissing = normalSaved.deepCopy();
+    ((ObjectNode) verbatimMissing.get("properties").get(LinkedData.CONTEXT).get("properties")).remove(FIELD_NAME);
+    ArrayNode verbatimContextRequired =
+        (ArrayNode) verbatimMissing.get("properties").get(LinkedData.CONTEXT).get("required");
+    for (int i = verbatimContextRequired.size() - 1; i >= 0; i--) {
+      if (FIELD_NAME.equals(verbatimContextRequired.get(i).asText())) {
+        verbatimContextRequired.remove(i);
+      }
+    }
+    JsonNode before = stored(CedarResourceType.TEMPLATE, id);
+    Response verbatimResponse = verbatimPut(verbatimMissing, id, CedarResourceType.TEMPLATE);
+    assertRefused(verbatimResponse, CedarResponseStatus.BAD_REQUEST, CedarErrorKey.INVALID_DATA,
+        "Child '" + FIELD_NAME + "' requires a property IRI", CedarResourceType.TEMPLATE, id, before);
+  }
+
   /** Reads the artifact as storage holds it, or null when there is none, leaving out Mongo's own key. */
   private static JsonNode stored(CedarResourceType type, String id) throws IOException {
     JsonNode document = switch (type) {
