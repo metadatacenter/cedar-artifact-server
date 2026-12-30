@@ -557,6 +557,42 @@ public class UpdateResourceTest extends AbstractResourceCrudTest {
         "Mapping names no declared child or attribute", CedarResourceType.INSTANCE, id, before);
   }
 
+  @Test
+  public void ordinaryPutMintsPropertyIriForUnansweredAttributeWhileVerbatimPutRefusesMissing() throws Exception {
+    ObjectNode template = createTemplateWithAttributeValueField();
+    ObjectNode created = createInstanceWithAttributeValueField(template);
+    String id = created.get(LinkedData.ID).asText();
+
+    // Ordinary PUT: unanswered (null) named attribute with omitted mapping gets a minted property IRI.
+    ObjectNode normalNull = created.deepCopy();
+    ((ObjectNode) normalNull.get(SAFE_ATTRIBUTE_NAME)).putNull("@value");
+    ((ObjectNode) normalNull.get(LinkedData.CONTEXT)).remove(SAFE_ATTRIBUTE_NAME);
+    Response normalResponse = put(normalNull, id, CedarResourceType.INSTANCE);
+    Assertions.assertEquals(CedarResponseStatus.OK.getStatusCode(), normalResponse.getStatus());
+    JsonNode normalSaved = normalResponse.readEntity(JsonNode.class);
+    normalResponse.close();
+    String minted = normalSaved.path(LinkedData.CONTEXT).path(SAFE_ATTRIBUTE_NAME).asText();
+    Assertions.assertTrue(minted.startsWith(PROPERTY_IRI_PREFIX), "expected minted property IRI: " + minted);
+
+    // Ordinary PUT preserves an author-supplied property IRI on an unanswered named attribute.
+    String suppliedIri = "https://example.org/properties/custom-unanswered";
+    ObjectNode supplied = normalSaved.deepCopy();
+    ((ObjectNode) supplied.get(LinkedData.CONTEXT)).put(SAFE_ATTRIBUTE_NAME, suppliedIri);
+    Response suppliedResponse = put(supplied, id, CedarResourceType.INSTANCE);
+    Assertions.assertEquals(CedarResponseStatus.OK.getStatusCode(), suppliedResponse.getStatus());
+    JsonNode suppliedSaved = suppliedResponse.readEntity(JsonNode.class);
+    suppliedResponse.close();
+    Assertions.assertEquals(suppliedIri, suppliedSaved.path(LinkedData.CONTEXT).path(SAFE_ATTRIBUTE_NAME).asText());
+
+    // Verbatim PUT: missing local property IRI on an unanswered named attribute must be refused.
+    ObjectNode verbatimMissing = suppliedSaved.deepCopy();
+    ((ObjectNode) verbatimMissing.get(LinkedData.CONTEXT)).remove(SAFE_ATTRIBUTE_NAME);
+    JsonNode before = stored(CedarResourceType.INSTANCE, id);
+    Response verbatimResponse = verbatimPut(verbatimMissing, id, CedarResourceType.INSTANCE);
+    assertRefused(verbatimResponse, CedarResponseStatus.BAD_REQUEST, CedarErrorKey.INVALID_DATA,
+        "A named attribute requires a property IRI", CedarResourceType.INSTANCE, id, before);
+  }
+
   /** Reads the artifact as storage holds it, or null when there is none, leaving out Mongo's own key. */
   private static JsonNode stored(CedarResourceType type, String id) throws IOException {
     JsonNode document = switch (type) {
