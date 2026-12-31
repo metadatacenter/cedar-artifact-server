@@ -63,8 +63,10 @@ public class InstancePayloadBoundaryTest extends AbstractRestTest {
             datatype: iri
             values:
               - type: ontology
-                sourceAcronym: DOID
-                sourceName: Human Disease Ontology
+                vocabulary:
+                  acronym: DOID
+                  system: bioportal
+                  name: Human Disease Ontology
         """;
     JsonNode createdTemplate = createYamlArtifact(templatesUrl(), template, CedarResourceType.TEMPLATE);
     String templateId = createdTemplate.path(LinkedData.ID).asText();

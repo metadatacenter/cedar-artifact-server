@@ -60,8 +60,10 @@ public class SparseInstanceCompletionTest extends AbstractRestTest {
           datatype: iri
           values:
             - type: ontology
-              sourceAcronym: DOID
-              sourceName: Human Disease Ontology
+              vocabulary:
+                acronym: DOID
+                system: bioportal
+                name: Human Disease Ontology
       """;
 
   @Test

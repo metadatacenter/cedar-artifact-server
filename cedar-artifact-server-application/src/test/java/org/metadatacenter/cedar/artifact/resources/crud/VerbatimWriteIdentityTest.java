@@ -212,8 +212,10 @@ public class VerbatimWriteIdentityTest extends AbstractResourceCrudTest {
           name: Dataset type
           values:
           - type: branch
-            sourceAcronym: HRAVS
-            sourceName: HRAVS
+            vocabulary:
+              acronym: HRAVS
+              system: bioportal
+              name: HRAVS
             termBaseIri: https://purl.humanatlas.io/vocab/hravs#HRAVS_1000361
             termBaseLabel: Dataset type
             termMaxDepth: 0

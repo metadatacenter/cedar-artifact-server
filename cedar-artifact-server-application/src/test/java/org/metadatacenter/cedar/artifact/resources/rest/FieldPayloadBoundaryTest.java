@@ -158,6 +158,37 @@ public class FieldPayloadBoundaryTest extends AbstractRestTest {
 
 
   @Test
+  public void listedAndVocabularyTermsKeepTheirExplicitTypes() throws IOException {
+    String yaml = """
+        type: controlled-term-field
+        name: Colour
+        datatype: iri
+        values:
+          - type: term
+            source: Study protocol
+            termIri: https://example.org/colour/red
+            termLabel: Red
+          - type: term
+            vocabulary: {acronym: LOCAL, system: bioportal}
+            termIri: https://example.org/colour/blue
+            termLabel: Blue
+        """;
+    Response response = request(fieldsUrl()).post(Entity.entity(yaml, APPLICATION_YAML));
+    String body = response.readEntity(String.class);
+    assertEquals(CedarResponseStatus.CREATED.getStatusCode(), response.getStatus(), body);
+    JsonNode created = JsonMapper.STRICT_MAPPER.readTree(body);
+    String id = created.path(LinkedData.ID).asText();
+    createdResources.put(id, CedarResourceType.FIELD);
+    var classes = created.at("/_valueConstraints/classes");
+    assertEquals("Value", classes.at("/0/type").asText());
+    assertEquals("OntologyClass", classes.at("/1/type").asText());
+    assertEquals("Study protocol", classes.at("/0/source").asText());
+    String rendered = request(fieldUrl(id)).accept(APPLICATION_YAML).get().readEntity(String.class);
+    assertTrue(rendered.contains("vocabulary:"), rendered);
+    assertTrue(rendered.contains("Study protocol"), rendered);
+  }
+
+  @Test
   public void controlledTermConstraintsSurviveTheFieldEndpoint() throws IOException {
     String controlledTerm = """
         type: controlled-term-field
@@ -165,8 +196,10 @@ public class FieldPayloadBoundaryTest extends AbstractRestTest {
         datatype: iri
         values:
           - type: ontology
-            sourceAcronym: DOID
-            sourceName: Human Disease Ontology
+            vocabulary:
+              acronym: DOID
+              system: bioportal
+              name: Human Disease Ontology
         """;
 
     Response response = request(fieldsUrl()).post(Entity.entity(controlledTerm, APPLICATION_YAML));
@@ -180,8 +213,8 @@ public class FieldPayloadBoundaryTest extends AbstractRestTest {
 
     String rendered = request(fieldUrl(id)).accept(APPLICATION_YAML).get().readEntity(String.class);
     assertTrue(rendered.contains("type: controlled-term-field"), rendered);
-    assertTrue(rendered.contains("sourceAcronym: \"DOID\""), rendered);
-    assertTrue(rendered.contains("sourceName: \"Human Disease Ontology\""), rendered);
+    assertTrue(rendered.contains("acronym: \"DOID\""), rendered);
+    assertTrue(rendered.contains("name: \"Human Disease Ontology\""), rendered);
   }
 
   private int countFields() {

@@ -342,7 +342,7 @@ public class ValueConstraintLifecycleTest extends AbstractRestTest {
 
   @Test
   public void aFloatingTermBlocksPublication() throws Exception {
-    String floating = fixture("branch.minimal.yaml").replaceAll("(?s)\n {4}sourceVersion:.*$", "\n");
+    String floating = fixture("branch.minimal.yaml").replaceAll("(?m)^ {6}version:\\n(?: {8}[^\\n]*\\n)+", "\n");
     Assertions.assertFalse(floating.contains("declaredVersion"), floating);
     Draft draft = createDraft(floating, YAML);
     long count = storedCount();
@@ -368,9 +368,9 @@ public class ValueConstraintLifecycleTest extends AbstractRestTest {
 
   @Test
   public void onlyReviewedExplicitCurrentOperandsCanRemainUnpinned() throws Exception {
-    String floating = fixture("branch.minimal.yaml").replaceAll("(?s)\n {4}sourceVersion:.*$", "\n");
+    String floating = fixture("branch.minimal.yaml").replaceAll("(?m)^ {6}version:\\n(?: {8}[^\\n]*\\n)+", "\n");
     for (String source : List.of("GAZ", "HHEARVS", "CL")) {
-      String yaml = floating.replace("sourceAcronym: CL", "sourceAcronym: " + source);
+      String yaml = floating.replace("acronym: CL", "acronym: " + source);
       Draft draft = createDraft(yaml, YAML);
       ObjectNode candidate = publication(draft.document(), "1.0.0");
       assertStatus(400, publish(draft.id(), draft.etag(), candidate));

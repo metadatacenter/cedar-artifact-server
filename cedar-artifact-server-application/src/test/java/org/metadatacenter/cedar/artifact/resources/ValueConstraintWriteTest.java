@@ -367,10 +367,11 @@ public class ValueConstraintWriteTest extends AbstractRestTest {
           datatype: iri
           values:
             - type: ontology
-              sourceAcronym: CL
-              sourceName: Cell Ontology
-              sourceSystem: bioportal
-          """ + (uri == null ? "" : "    sourceServiceUri: " + uri + "\n");
+              vocabulary:
+                acronym: CL
+                system: bioportal
+                name: Cell Ontology
+          """ + (uri == null ? "" : "      serviceUri: " + uri + "\n");
     }
     ObjectNode draft = newDraftJson();
     draft.put("schema:name", "Cell types").put("schema:description", "Terms from the Cell Ontology.");
