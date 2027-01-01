@@ -76,7 +76,8 @@ class InstanceValidationWrapperTest extends AbstractRestTest {
         .append(template.path("@id").asText()).append("\n");
     if (fields.contains("instance")) instanceYaml.append("children:\n");
     for (String field : fields) if (!field.equals("schema")) instanceYaml.append("  ").append(field).append(":\n    value: answer\n");
-    if (fields.contains("schema")) instanceYaml.append("Extra:\n  schema:\n    value: answer\n    propertyIri: http://schema.org/\n");
+    if (fields.contains("schema")) instanceYaml.append("attributeGroups:\n  Extra:\n    schema:\n")
+        .append("      value: answer\n      propertyIri: http://schema.org/\n");
     ObjectNode instance = (ObjectNode) create(CedarResourceType.INSTANCE, instanceYaml.toString());
     assertParity(template, instance, true);
     for (boolean nullSchema : List.of(false, true)) {
