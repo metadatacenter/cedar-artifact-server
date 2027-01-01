@@ -199,8 +199,8 @@ public abstract class AbstractArtifactServerResource extends CedarMicroserviceRe
    *
    * The validator checks an artifact against the CEDAR meta-schema, and an instance against its
    * template as well. The reader turns either into the model, and refuses some artifacts the
-   * meta-schema accepts: a child stored under a reserved key, such as {@code @foo}, {@code __proto__}
-   * or an attribute-value group named {@code name}, among them. Every editor and viewer reads an
+   * meta-schema accepts: a child stored under a reserved key, such as {@code @foo} or
+   * {@code __proto__}, among them. Every editor and viewer reads an
    * artifact through the Java reader or its TypeScript twin, so an artifact the reader refuses is one
    * nothing can open, and one that cannot be rendered as JSON or YAML is one the server cannot serve
    * in that form. Refusing either here keeps the server from storing it.

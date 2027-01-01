@@ -97,18 +97,19 @@ public class UnreadableSchemaArtifactTest extends AbstractResourceCrudTest {
     Assertions.assertEquals(before, countResources(CedarResourceType.TEMPLATE));
   }
 
-  /** The control for the refusals below: the same group under an ordinary key is stored. */
-  @Test
-  public void createStoresTheAttributeValueGroupUnderAnOrdinaryKey() {
-    Response response = post(rekeyed(ONE_ATTRIBUTE_VALUE_GROUP, "_attribute", "Characteristics"));
+  /** An instance's YAML form keeps a group under {@code children}, so the group may share a key with the instance's own metadata. */
+  @ParameterizedTest
+  @ValueSource(strings = {"Characteristics", "name", "annotations", "children"})
+  public void createStoresAnAttributeValueGroupUnderAnyKeyAChildMayTake(String key) {
+    Response response = post(rekeyed(ONE_ATTRIBUTE_VALUE_GROUP, "_attribute", key));
     Assertions.assertEquals(CedarResponseStatus.CREATED.getStatusCode(), response.getStatus(),
         () -> String.valueOf(errorMessages(response)));
     createdResources.put(response.readEntity(JsonNode.class).get(LinkedData.ID).asText(), CedarResourceType.TEMPLATE);
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"name", "annotations", "children"})
-  public void createRefusesAnAttributeValueGroupStoredUnderAKeyItsYamlFormReserves(String key) {
+  @ValueSource(strings = {"@foo", "__proto__", "prototype"})
+  public void createRefusesAnAttributeValueGroupStoredUnderAReservedKey(String key) {
     int before = countResources(CedarResourceType.TEMPLATE);
     assertRefusedNaming(post(rekeyed(ONE_ATTRIBUTE_VALUE_GROUP, "_attribute", key)), key);
     Assertions.assertEquals(before, countResources(CedarResourceType.TEMPLATE));
