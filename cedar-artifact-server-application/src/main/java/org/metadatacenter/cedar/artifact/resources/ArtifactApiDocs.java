@@ -15,7 +15,7 @@ package org.metadatacenter.cedar.artifact.resources;
 final class ArtifactApiDocs {
 
   static final String ETAG = "Strong validator for the returned representation and its stored revision. "
-      + "A representation suffix such as \"7-yaml\" identifies different bytes of the same stored "
+      + "A representation suffix such as \"7-yaml-v2\" identifies different bytes of the same stored "
       + "revision and is a valid write precondition.";
 
   static final String IF_MATCH_REQUIRED = "Strong ETag returned by the corresponding GET. `*` accepts "

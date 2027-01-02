@@ -138,8 +138,8 @@ public class YamlNegotiationTest extends AbstractRestTest {
 
     assertNotEquals(jsonEtag, yamlEtag);
     assertNotEquals(yamlEtag, compactEtag);
-    assertEquals("\"1-yaml\"", yamlEtag);
-    assertEquals("\"1-yaml-compact-v2\"", compactEtag);
+    assertEquals("\"1-yaml-v2\"", yamlEtag);
+    assertEquals("\"1-yaml-compact-v3\"", compactEtag);
 
     Response updated = request(templateUrl(id)).header("If-Match", yamlEtag)
         .put(Entity.entity(yaml.replaceFirst("(?m)^name: .*$", "name: Updated With YAML ETag"),
@@ -214,7 +214,7 @@ public class YamlNegotiationTest extends AbstractRestTest {
         .post(Entity.entity(yaml, APPLICATION_YAML));
 
     assertEquals(CedarResponseStatus.CREATED.getStatusCode(), response.getStatus());
-    assertEquals("\"1-yaml\"", response.getHeaderString("ETag"));
+    assertEquals("\"1-yaml-v2\"", response.getHeaderString("ETag"));
     assertTrue(response.getHeaderString("Vary").contains("Accept"));
     String body = response.readEntity(String.class);
     assertTrue(body.startsWith("type:"), "the write response honors Accept, got: " + head(body));

@@ -1028,9 +1028,7 @@ public abstract class AbstractArtifactCrudResource extends AbstractArtifactServe
 
   protected String etag(long revision, MediaType responseType, boolean compact) {
     if (ArtifactYamlTranscoder.isYaml(responseType)) {
-      // The compact renderer's bytes changed when nested repository identifiers left the form.
-      // Version the strong validator so an unchanged stored revision cannot validate stale bytes.
-      return RevisionPreconditionParser.format(revision, compact ? "yaml-compact-v2" : "yaml");
+      return RevisionPreconditionParser.format(revision, ArtifactYamlTranscoder.representation(compact));
     }
     return etag(revision);
   }

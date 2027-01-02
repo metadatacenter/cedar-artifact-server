@@ -570,7 +570,8 @@ public abstract class AbstractArtifactServerResource extends CedarMicroserviceRe
         if (precondition.revisions().size() == 1) {
           long revision = precondition.revisions().iterator().next();
           responseBuilder.header(HttpHeaders.ETAG, null)
-              .header(HttpHeaders.ETAG, RevisionPreconditionParser.format(revision, "yaml"));
+              .header(HttpHeaders.ETAG, RevisionPreconditionParser.format(revision,
+                  ArtifactYamlTranscoder.representation(false)));
         }
       }
     }

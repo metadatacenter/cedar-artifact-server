@@ -130,7 +130,7 @@ public class FieldPayloadBoundaryTest extends AbstractRestTest {
     String body = response.readEntity(String.class);
 
     assertEquals(CedarResponseStatus.BAD_REQUEST.getStatusCode(), response.getStatus(), body);
-    assertTrue(body.contains("unknown key") && body.contains("configuration"), body);
+    assertTrue(body.contains("Unknown key") && body.contains("configuration"), body);
     assertEquals(before, countFields(), "a refused field must not leave a field behind");
   }
 

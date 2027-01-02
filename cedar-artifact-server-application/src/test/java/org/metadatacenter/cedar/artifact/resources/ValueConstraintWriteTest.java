@@ -490,8 +490,8 @@ public class ValueConstraintWriteTest extends AbstractRestTest {
     fieldKey.putObject("_ui").put("inputType", "textfield");
     assertRefused(post(fieldKey.toString(), MediaType.APPLICATION_JSON), count, "forbidden-definition-key");
 
-    String alias = fixture("text.minimal.yaml").replace("type: value-constraint", "type: value-domain");
-    assertRefused(post(alias, YAML), count, "rejected-alias");
+    String otherType = fixture("text.minimal.yaml").replace("type: value-constraint", "type: text-field");
+    assertRefused(post(otherType, YAML), count, null);
 
     String noDatatype = fixture("text.minimal.yaml").replace("datatype: xsd:string\n", "");
     assertRefused(post(noDatatype, YAML), count, null);

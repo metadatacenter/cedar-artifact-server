@@ -46,7 +46,7 @@ public class AcceptHeaderResponseTest extends AbstractRestTest {
 
   /** What a route answers with. */
   private enum Outcome {
-    JSON("application/json", ""), YAML("application/yaml", "-yaml"), X_YAML("application/x-yaml", "-yaml"),
+    JSON("application/json", ""), YAML("application/yaml", "-yaml-v2"), X_YAML("application/x-yaml", "-yaml-v2"),
     NQUADS("application/n-quads", "-rdf-nquad"), REFUSED(null, null), MALFORMED(null, null);
 
     private final String mediaType;

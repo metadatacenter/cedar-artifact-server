@@ -2009,7 +2009,8 @@ public class ValueConstraintsResource extends AbstractArtifactCrudResource {
           if (precondition.revisions().size() == 1) {
             long revision = precondition.revisions().iterator().next();
             builder.header(HttpHeaders.ETAG, null)
-                .header(HttpHeaders.ETAG, RevisionPreconditionParser.format(revision, "yaml"));
+                .header(HttpHeaders.ETAG, RevisionPreconditionParser.format(revision,
+                    ArtifactYamlTranscoder.representation(false)));
           }
         }
         return builder.build();
