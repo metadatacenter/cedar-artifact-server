@@ -12,7 +12,7 @@ final class TemplateValidationShape {
       "description", "pav:version", "bibo:status", "pav:derivedFrom", "pav:previousVersion", "pav:createdOn",
       "pav:createdBy", "pav:lastUpdatedOn", "oslc:modifiedBy", "_annotations", "skos:prefLabel", "skos:altLabel");
   private static final List<String> PRESENTATION = List.of("order", "propertyLabels", "propertyDescriptions",
-      "header", "footer", "hidden", "valueRecommendationEnabled", "width", "height", "content");
+      "header", "footer", "hidden", "_size", "_content");
 
   private TemplateValidationShape() { }
 

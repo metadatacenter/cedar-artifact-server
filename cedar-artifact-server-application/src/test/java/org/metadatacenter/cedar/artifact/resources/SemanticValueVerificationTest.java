@@ -20,7 +20,7 @@ class SemanticValueVerificationTest {
     return (ObjectNode) MAPPER.readTree("""
         {"_ui":{"inputType":"textfield"},"properties":{"@id":{"type":"string"}},
          "_valueConstraints":{"branches":[{"uri":"https://example.org/root","source":"TEST","maxDepth":2,
-         "version":{"id":"sha256:one"}}],"actions":[{"action":"delete","termUri":"https://example.org/gone"}]}}
+         "version":{"id":"sha256:one"}}]}}
         """);
   }
   private static HttpResponse<String> response(String status, String iri) {

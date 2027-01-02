@@ -76,7 +76,7 @@ public class ReplacementJudgementTest extends AbstractRestTest {
       }),
       new Edit("the child identifier left out", false, definition ->
           ((ObjectNode) definition.path("properties").path("notes")).remove(LinkedData.ID)),
-      new Edit("a child identifier that is not yet an IRI", true, definition ->
+      new Edit("a child identifier that is not an absolute IRI", false, definition ->
           ((ObjectNode) definition.path("properties").path("notes")).put(LinkedData.ID, "tmp-notes")),
       new Edit("the declaration of oslc:modifiedBy left out", false, definition ->
           ((ObjectNode) definition.path("properties")).remove("oslc:modifiedBy")),
