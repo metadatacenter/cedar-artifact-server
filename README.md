@@ -10,18 +10,17 @@ The deployable Dropwizard service is in `cedar-artifact-server-application`.
 
 ## Development
 
-CEDAR backend development uses Java 17. Infrastructure versions and startup order are managed for the
-whole local CEDAR stack, so do not install a repository-specific MongoDB version from this README.
+Requires Java 21. Infrastructure versions and startup order are managed for the whole local CEDAR
+stack, so do not install a repository-specific MongoDB version from this README.
 
-From a configured CEDAR workspace:
+From a configured CEDAR workspace, build and run the stack with `cedarcli` (`cedarcli build java`,
+`cedarcli native start all`), or run this repository's tests directly with `./mvnw verify`.
 
-```bash
-export CEDAR_HOME="$HOME/CEDAR"
-CEDAR_PROFILE=develop source "$CEDAR_HOME/cedar-development/bin/templates/cedar-profile-native.sh"
-export JAVA_HOME=$(/usr/libexec/java_home -v 17)
-./mvnw test
-```
-
-Use `cedar-development/ops/runtime/cedar-services.sh` to start, stop, and inspect the service as part of the
-native stack. The canonical setup, build, test, and runtime instructions are in the
+Setup, build, test, dependency, and runtime instructions are maintained in the
 [CEDAR backend runbook](https://github.com/metadatacenter/cedar-development/blob/develop/ops/BACKEND-RUNBOOK.md).
+
+## Questions
+
+If you have questions about this repository, please subscribe to the [CEDAR Developer Support
+mailing list](https://mailman.stanford.edu/mailman/listinfo/cedar-developers).
+After subscribing, send messages to cedar-developers at lists.stanford.edu.
